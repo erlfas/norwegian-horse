@@ -18,6 +18,18 @@ export class NordicAudioEngine {
 
     // Begin prefetching static MP3 files immediately so audio plays with zero delay on first click
     this._prefetchPromise = this._prefetchStaticFiles();
+
+    // Pause audio cleanly when mobile browser / tab is backgrounded
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', () => {
+        if (!this.ctx) return;
+        if (document.hidden && this.ctx.state === 'running') {
+          this.ctx.suspend().catch(() => {});
+        } else if (!document.hidden && this.unlocked && !this.muted && this.ctx.state === 'suspended') {
+          this.ctx.resume().catch(() => {});
+        }
+      });
+    }
   }
 
   _resolveAssetUrl(relUrl) {
@@ -86,7 +98,25 @@ export class NordicAudioEngine {
     }
 
     if (this.ctx.state === 'suspended') {
-      await this.ctx.resume();
+      try {
+        await this.ctx.resume();
+      } catch {
+        // Ignore until next user gesture
+      }
+    }
+
+    // Play a 1-sample silent buffer to reliably wake iOS Safari hardware audio session
+    if (!this._iosPrimed && this.ctx) {
+      try {
+        const silent = this.ctx.createBuffer(1, 1, 22050);
+        const src = this.ctx.createBufferSource();
+        src.buffer = silent;
+        src.connect(this.ctx.destination);
+        src.start(0);
+        this._iosPrimed = true;
+      } catch {
+        // Non-fatal
+      }
     }
     this.unlocked = true;
 

@@ -20,6 +20,8 @@ A playable 3D third-person horseback riding game set across an evolving Norwegia
 
 ## Controls
 
+### Desktop (Keyboard)
+
 | Key | Action |
 | --- | --- |
 | `A` / `D` or `Left` / `Right` | Steer (horse leans into turns) |
@@ -28,6 +30,19 @@ A playable 3D third-person horseback riding game set across an evolving Norwegia
 | `Space` | Jump over fallen logs, rocky streams, and boulders |
 | `T` | Tap to advance lighting phase / Hold to fast-forward time of day |
 | `M` | Mute / unmute audio |
+
+### Mobile & Tablet (Multi-Touch)
+
+Touch controls appear automatically on mobile phones and tablets in both **Portrait** and **Landscape** orientations (with Dynamic Island / notch safe-area support and automatic portrait FOV framing):
+
+| Control | Action |
+| --- | --- |
+| **Left Virtual Thumbstick** (or drag lower-left screen) | Smooth proportional analog steering (`←` / `→`) & push/pull (`▲` / `▼`) to step pace up or down |
+| **Pace & Stamina Pill** | Tap to cycle cruise pace (`Trot` → `Canter` → `Full Gallop`) |
+| **Jump Button** (bottom-right) | Leap over fallen logs, rocky streams, and boulders |
+| **Sprint Button** (bottom-right, hold) | Hold for stamina-limited Sprint Burst |
+| **Time Pill** (top-right) | Tap to advance lighting phase / Press-and-hold to fast-forward time |
+| **Sound Pill** (top-right) | Tap to mute / unmute audio |
 
 ---
 

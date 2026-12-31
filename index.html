@@ -2,7 +2,10 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#070b11" />
   <title>Vidda — High-Speed Norwegian Wilderness Ride</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='14' fill='%23182635' stroke='%23eba044' stroke-width='2'/></svg>" />
 </head>
@@ -16,7 +19,7 @@
   </div>
 
   <div id="hud">
-    <div class="hud-row">
+    <div class="hud-row top">
       <div class="hud-pill telemetry-block">
         <div>
           <span class="dist-value" id="hud-distance">0</span>
@@ -26,11 +29,11 @@
       </div>
 
       <div class="top-right-controls">
-        <div class="hud-pill time-pill" id="btn-time" title="Click or press T to advance / hold T to fast-forward time">
+        <div class="hud-pill time-pill" id="btn-time" title="Tap or press T to advance / hold to fast-forward time">
           <span class="celestial-dot" id="hud-celestial-dot"></span>
           <span id="hud-time">06:30 · Dawn</span>
         </div>
-        <button class="hud-pill audio-btn" id="btn-mute" title="Press M to Mute / Unmute">
+        <button class="hud-pill audio-btn" id="btn-mute" type="button" title="Tap or press M to Mute / Unmute">
           <span class="audio-status-dot" id="hud-audio-dot"></span>
           <span id="hud-audio-label">Sound On</span>
         </button>
@@ -38,7 +41,7 @@
     </div>
 
     <div class="hud-row bottom">
-      <div class="hud-pill pace-panel">
+      <div class="hud-pill pace-panel" id="hud-pace-panel" title="Tap on mobile to cycle pace">
         <div class="pace-header">
           <span class="pace-label" id="hud-pace">Canter</span>
           <span class="speed-readout" id="hud-speed">0 km/h</span>
@@ -67,6 +70,30 @@
     </div>
   </div>
 
+  <!-- Mobile / Tablet Multi-Touch Controls (auto-shown on touch devices) -->
+  <div id="touch-controls" aria-label="Touch game controls">
+    <div class="touch-stick-zone" id="touch-stick-zone">
+      <div class="touch-stick-base" id="touch-stick-base">
+        <span class="stick-hint stick-up">▲</span>
+        <span class="stick-hint stick-down">▼</span>
+        <span class="stick-hint stick-left">◀</span>
+        <span class="stick-hint stick-right">▶</span>
+        <div class="touch-stick-knob" id="touch-stick-knob"></div>
+      </div>
+      <div class="touch-zone-caption">Steer · Pace</div>
+    </div>
+
+    <div class="touch-actions">
+      <button class="touch-action-btn sprint-btn" id="btn-touch-sprint" type="button" aria-label="Hold to Sprint">
+        <span class="btn-title">Sprint</span>
+        <span class="btn-sub">Hold</span>
+      </button>
+      <button class="touch-action-btn jump-btn" id="btn-touch-jump" type="button" aria-label="Jump">
+        <span class="btn-title">Jump</span>
+      </button>
+    </div>
+  </div>
+
   <div id="start-overlay">
     <div class="title-card">
       <div class="title-sub">Nordic Wilderness Chase</div>
@@ -74,8 +101,8 @@
       <p class="title-desc">
         Ride across evolving Norwegian spruce valleys, birch ridges, windswept highland moors, and moonlit alpine crags.
       </p>
-      <div class="start-cta">Click or Press Space to Ride</div>
-      <div class="title-keys">
+      <div class="start-cta" id="start-cta-text">Click or Press Space to Ride</div>
+      <div class="title-keys" id="start-keys-text">
         WASD / Arrows to Steer &amp; Control Pace &nbsp;·&nbsp; Shift Sprint &nbsp;·&nbsp; Space Jump &nbsp;·&nbsp; T Time &nbsp;·&nbsp; M Mute
       </div>
     </div>

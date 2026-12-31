@@ -62,7 +62,7 @@ const TIME_KEYFRAMES = [
 ];
 
 export class NordicAtmosphere {
-  constructor(scene, renderer, sharedUniforms) {
+  constructor(scene, renderer, sharedUniforms, { isMobile = false } = {}) {
     this.scene = scene;
     this.renderer = renderer;
     this.u = sharedUniforms;
@@ -76,10 +76,11 @@ export class NordicAtmosphere {
     this.hemiLight = new THREE.HemisphereLight(0x9bb8d4, 0x263320, 0.7);
     scene.add(this.hemiLight);
 
+    const shadowRes = isMobile ? 1024 : 2048;
     this.dirLight = new THREE.DirectionalLight(0xffdfba, 2.5);
     this.dirLight.castShadow = true;
-    this.dirLight.shadow.mapSize.width = 2048;
-    this.dirLight.shadow.mapSize.height = 2048;
+    this.dirLight.shadow.mapSize.width = shadowRes;
+    this.dirLight.shadow.mapSize.height = shadowRes;
     this.dirLight.shadow.camera.near = 2.0;
     this.dirLight.shadow.camera.far = 175.0;
     const dBox = 44;
