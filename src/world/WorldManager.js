@@ -6,9 +6,13 @@ import {
   smoothstep,
   simplex,
   hash2,
+  FORK_CONFIG,
   getBiomeWeightsAtDist,
   getTrailCenterX,
   getTrailTangentAngle,
+  getForkStateAtZ,
+  getActiveBranchTangentAngle,
+  isInsideTrailCorridor,
   getTerrainInfo,
   getTerrainHeight
 } from '../math/terrain.js';
@@ -36,6 +40,9 @@ export class WorldManager {
       boulder: 28,
       crag: 18,
       fallenLog: 4,
+      signpost: 2,
+      timberRamp: 3,
+      beacon: 8,
       water: 10,
       godRay: 5
     };
@@ -47,6 +54,7 @@ export class WorldManager {
 
     this.chunkObstacles = new Map();
     this.chunkWaters = new Map();
+    this.chunkForkZones = new Map();
     this.baseChunkIndex = null;
   }
 
@@ -78,7 +86,10 @@ export class WorldManager {
       foliage: this._makePool(geos.foliageClumpGeo, mats.foliageClump, this.caps.foliage, false, true, true),
       boulder: this._makePool(geos.boulderGeo, mats.granite, this.caps.boulder, true, true, true),
       crag: this._makePool(geos.cragGeo, mats.granite, this.caps.crag, true, true, true),
-      fallenLog: this._makePool(geos.fallenLogGeo, mats.fallenLog, this.caps.fallenLog, true, true)
+      fallenLog: this._makePool(geos.fallenLogGeo, mats.fallenLog, this.caps.fallenLog, true, true),
+      signpost: this._makePool(geos.forkSignpostGeo, mats.timber, this.caps.signpost, true, true),
+      timberRamp: this._makePool(geos.timberRampGeo, mats.timber, this.caps.timberRamp, true, true),
+      beacon: this._makePool(geos.beaconOrbGeo, mats.beaconGlow, this.caps.beacon, false, false, true)
     };
 
     const totalWater = this.caps.water * this.numChunks;
@@ -255,6 +266,7 @@ export class WorldManager {
     if (slotObj.chunkIndex !== null) {
       this.chunkObstacles.delete(slotObj.chunkIndex);
       this.chunkWaters.delete(slotObj.chunkIndex);
+      this.chunkForkZones.delete(slotObj.chunkIndex);
     }
     slotObj.chunkIndex = chunkIdx;
 
@@ -303,6 +315,7 @@ export class WorldManager {
 
     const obstacles = [];
     const waters = [];
+    const forkZones = [];
 
     const finalizeSlice = (poolName, cap, usedCount, hasColor = false) => {
       const mesh = this.pools[poolName];
@@ -330,6 +343,7 @@ export class WorldManager {
       const minClearance = infoCenter.halfW + lerp(1.35, 3.5, bw.w2 + bw.w3);
       const offset = minClearance + Math.pow(uDist, 1.28) * (this.chunkW * 0.46 - minClearance);
       const vx = infoCenter.trailX + side * offset;
+      if (isInsideTrailCorridor(vx, vz, 1.65)) continue;
       const vy = getTerrainHeight(vx, vz);
 
       const treeProb = bw.w0 * 0.96 + bw.w1 * 0.72 + bw.w2 * 0.12 + bw.w3 * 0.08;
@@ -412,6 +426,7 @@ export class WorldManager {
       const side = rX < 0.5 ? -1 : 1;
       const off = tInfo.halfW + 0.35 + Math.pow(Math.abs(rX - 0.5) * 2.0, 1.4) * 34.0;
       const vx = tInfo.trailX + side * off;
+      if (isInsideTrailCorridor(vx, vz, 0.45)) continue;
       const vy = getTerrainHeight(vx, vz);
 
       const sc = 0.7 + rS * 0.85;
@@ -446,6 +461,7 @@ export class WorldManager {
       const side = rX < 0.5 ? -1 : 1;
       const off = tInfo.halfW + 1.6 + Math.pow(Math.abs(rX - 0.5) * 2.0, 1.2) * 42.0;
       const vx = tInfo.trailX + side * off;
+      if (isInsideTrailCorridor(vx, vz, 1.85)) continue;
       const vy = getTerrainHeight(vx, vz);
 
       const sx = 0.8 + rS * 2.1;
@@ -476,6 +492,7 @@ export class WorldManager {
       const side = i % 2 === 0 ? -1 : 1;
       const off = tInfo.halfW + 3.8 + rX * 36.0;
       const vx = tInfo.trailX + side * off;
+      if (isInsideTrailCorridor(vx, vz, 3.2)) continue;
       const vy = getTerrainHeight(vx, vz);
 
       const sc = 0.85 + rS * 1.65;
@@ -491,11 +508,188 @@ export class WorldManager {
       this.pools.crag.setColorAt(idx, col);
     }
 
-    // 4. JUMPABLE TRAIL OBSTACLES & REFLECTIVE WATER PUDDLES / STREAMS / BOG POOLS
+    // 4. JUMPABLE TRAIL OBSTACLES, BRANCHING FORK LANDMARKS & REFLECTIVE WATER
     let nLogs = 0;
     let nWater = 0;
+    let nSign = 0;
+    let nRamp = 0;
+    let nBeacon = 0;
 
-    if (chunkIdx >= 1) {
+    const zEnd = zStart - this.chunkLen;
+    const chunkContainsZ = (tz) => tz <= zStart && tz > zEnd;
+
+    // Check if any Periodic Trail Fork milestones fall inside this chunk [zEnd .. zStart]
+    const minDist = Math.max(0, -zStart);
+    const maxDist = Math.max(0, -zEnd);
+    const firstIdx = Math.max(0, Math.floor((minDist - FORK_CONFIG.FIRST_FORK_DIST - FORK_CONFIG.FORK_LENGTH) / FORK_CONFIG.FORK_PERIOD));
+    const lastIdx = Math.floor((maxDist - FORK_CONFIG.FIRST_FORK_DIST + 20) / FORK_CONFIG.FORK_PERIOD);
+
+    for (let fIdx = firstIdx; fIdx <= lastIdx; fIdx++) {
+      if (fIdx < 0) continue;
+      const fStartDist = FORK_CONFIG.FIRST_FORK_DIST + fIdx * FORK_CONFIG.FORK_PERIOD;
+      const fLen = FORK_CONFIG.FORK_LENGTH;
+
+      // 4A. Fork Entrance Signpost & Dual Glowing Waystones (u = 0.04)
+      const zSign = -(fStartDist + 0.04 * fLen);
+      if (chunkContainsZ(zSign) && nSign < this.caps.signpost) {
+        const fk = getForkStateAtZ(zSign);
+        const sx = fk.baseCenterX;
+        const sy = getTerrainHeight(sx, zSign);
+        const yaw = getTrailTangentAngle(zSign);
+
+        dummy.position.set(sx, sy - 0.1, zSign);
+        dummy.rotation.set(0, yaw, 0);
+        dummy.scale.setScalar(1.08);
+        dummy.updateMatrix();
+        this.pools.signpost.setMatrixAt(slot * this.caps.signpost + nSign++, dummy.matrix);
+
+        // Glowing Emerald-Gold Waystone on Safe Side, Blazing Amber-Crimson Torch on Daredevil Side!
+        if (nBeacon + 2 <= this.caps.beacon) {
+          // Safe beacon
+          const safeBx = sx - fk.daredevilSide * 1.45;
+          dummy.position.set(safeBx, getTerrainHeight(safeBx, zSign) + 0.95, zSign);
+          dummy.rotation.set(0, 0, 0);
+          dummy.scale.setScalar(1.05);
+          dummy.updateMatrix();
+          const bSafeIdx = slot * this.caps.beacon + nBeacon++;
+          this.pools.beacon.setMatrixAt(bSafeIdx, dummy.matrix);
+          col.setHex(0x4ef29c);
+          this.pools.beacon.setColorAt(bSafeIdx, col);
+
+          // Daredevil beacon
+          const dareBx = sx + fk.daredevilSide * 1.45;
+          dummy.position.set(dareBx, getTerrainHeight(dareBx, zSign) + 1.05, zSign);
+          dummy.scale.setScalar(1.18);
+          dummy.updateMatrix();
+          const bDareIdx = slot * this.caps.beacon + nBeacon++;
+          this.pools.beacon.setMatrixAt(bDareIdx, dummy.matrix);
+          col.setHex(0xff6820);
+          this.pools.beacon.setColorAt(bDareIdx, col);
+        }
+      }
+
+      // 4B. Central Divider Island Crag Spire (u = 0.45) separating Safe Valley & Daredevil Ridge
+      const zIsland = -(fStartDist + 0.45 * fLen);
+      if (chunkContainsZ(zIsland) && nCrag < this.caps.crag) {
+        const ix = getTrailCenterX(zIsland);
+        const iy = getTerrainHeight(ix, zIsland);
+        dummy.position.set(ix, iy - 1.0, zIsland);
+        dummy.rotation.set(0, fIdx * 1.7, 0);
+        dummy.scale.set(1.45, 1.35, 1.55);
+        dummy.updateMatrix();
+        const cIdx = slot * this.caps.crag + nCrag++;
+        this.pools.crag.setMatrixAt(cIdx, dummy.matrix);
+        col.setRGB(0.66, 0.70, 0.74);
+        this.pools.crag.setColorAt(cIdx, col);
+        obstacles.push({ kind: 'boulder', x: ix, y: iy, z: zIsland, radius: 2.5, height: 9.0 });
+      }
+
+      // 4C. Safe Valley Stamina Sanctuary Spring & Golden Cloudberry Glow-Stones (u = 0.52)
+      const zSanct = -(fStartDist + 0.52 * fLen);
+      if (chunkContainsZ(zSanct)) {
+        const fkS = getForkStateAtZ(zSanct);
+        const sx = fkS.safeX;
+        const sy = getTerrainHeight(sx, zSanct);
+
+        if (nWater < this.caps.water) {
+          dummy.position.set(sx, sy + 0.04, zSanct);
+          dummy.rotation.set(0, 0.3, 0);
+          dummy.scale.set(3.8, 1.0, 4.4);
+          dummy.updateMatrix();
+          const wIdx = slot * this.caps.water + nWater++;
+          this.pools.water.setMatrixAt(wIdx, dummy.matrix);
+          this.waterKinds[wIdx] = 0.0;
+          waters.push({ kind: 'puddle', x: sx, z: zSanct, rx: 1.8, rz: 2.0 });
+        }
+
+        for (const side of [-1, 1]) {
+          if (nBeacon < this.caps.beacon) {
+            const bx = sx + side * 2.15;
+            dummy.position.set(bx, getTerrainHeight(bx, zSanct) + 0.45, zSanct);
+            dummy.rotation.set(0, side * 0.6, 0);
+            dummy.scale.setScalar(0.95);
+            dummy.updateMatrix();
+            const bIdx = slot * this.caps.beacon + nBeacon++;
+            this.pools.beacon.setMatrixAt(bIdx, dummy.matrix);
+            col.setHex(0x52f5a8);
+            this.pools.beacon.setColorAt(bIdx, col);
+          }
+        }
+
+        forkZones.push({
+          kind: 'stamina_spring',
+          forkIndex: fIdx,
+          x: sx,
+          y: sy,
+          z: zSanct,
+          radius: 4.3
+        });
+      }
+
+      // 4D. Daredevil High Ridge Broken Timber Bridge Launch Ramp & Gorge Leap (u = 0.545 .. 0.648)
+      const zLaunch = -(fStartDist + 0.546 * fLen);
+      if (chunkContainsZ(zLaunch) && nRamp < this.caps.timberRamp) {
+        const fkD = getForkStateAtZ(zLaunch);
+        const dx = fkD.dareX;
+        const dy = getTerrainHeight(dx, zLaunch);
+        const brYaw = getActiveBranchTangentAngle(dx, zLaunch);
+
+        dummy.position.set(dx, dy - 0.06, zLaunch);
+        dummy.rotation.set(0, brYaw, 0);
+        dummy.scale.set(1.0, 1.0, 1.0);
+        dummy.updateMatrix();
+        this.pools.timberRamp.setMatrixAt(slot * this.caps.timberRamp + nRamp++, dummy.matrix);
+
+        // Two blazing amber torches flanking the gorge jump takeoff lip!
+        for (const side of [-1, 1]) {
+          if (nBeacon < this.caps.beacon) {
+            const tx = dx + Math.cos(brYaw) * side * 2.05;
+            const tz = zLaunch - Math.sin(brYaw) * side * 2.05;
+            dummy.position.set(tx, dy + 0.95, tz);
+            dummy.rotation.set(0, 0, 0);
+            dummy.scale.setScalar(1.1);
+            dummy.updateMatrix();
+            const bIdx = slot * this.caps.beacon + nBeacon++;
+            this.pools.beacon.setMatrixAt(bIdx, dummy.matrix);
+            col.setHex(0xff7724);
+            this.pools.beacon.setColorAt(bIdx, col);
+          }
+        }
+
+        // Broken landing abutment across the gorge
+        const zLand = -(fStartDist + 0.652 * fLen);
+        if (nRamp < this.caps.timberRamp) {
+          const fkLand = getForkStateAtZ(zLand);
+          const lx = fkLand.active ? fkLand.dareX : dx;
+          const ly = getTerrainHeight(lx, zLand);
+          const lYaw = getActiveBranchTangentAngle(lx, zLand);
+          dummy.position.set(lx, ly - 0.14, zLand);
+          dummy.rotation.set(0, lYaw + Math.PI, 0);
+          dummy.scale.set(1.0, 0.78, 0.85);
+          dummy.updateMatrix();
+          this.pools.timberRamp.setMatrixAt(slot * this.caps.timberRamp + nRamp++, dummy.matrix);
+        }
+
+        const zGorgeMid = -(fStartDist + 0.598 * fLen);
+        const fkMid = getForkStateAtZ(zGorgeMid);
+        const gx = fkMid.active ? fkMid.dareX : dx;
+        forkZones.push({
+          kind: 'daredevil_gorge',
+          forkIndex: fIdx,
+          x: gx,
+          zLaunch,
+          zMid: zGorgeMid,
+          zLand: -(fStartDist + 0.648 * fLen),
+          launchY: dy,
+          halfWidth: 3.45
+        });
+      }
+    }
+
+    const midForkState = getForkStateAtZ(zMid);
+
+    // Standard single-trail obstacles only spawn outside active fork splits
+    if (chunkIdx >= 1 && !midForkState.active) {
       const featRoll = this._rng(chunkIdx, 2001);
       const featZ = zStart - (0.3 + this._rng(chunkIdx, 2002) * 0.42) * this.chunkLen;
       const featX = getTrailCenterX(featZ);
@@ -589,7 +783,8 @@ export class WorldManager {
       const rS = this._rng(chunkIdx, 2402 + i * 3);
 
       const vz = zStart - rZ * this.chunkLen;
-      const tCenter = getTrailCenterX(vz);
+      const fkP = getForkStateAtZ(vz);
+      const tCenter = fkP.active ? fkP.safeX : getTrailCenterX(vz);
       const isBog = bw.w2 > 0.45 && i % 2 === 1;
 
       const off = isBog
@@ -616,6 +811,9 @@ export class WorldManager {
     finalizeSlice('boulder', this.caps.boulder, nBoulder, true);
     finalizeSlice('crag', this.caps.crag, nCrag, true);
     finalizeSlice('fallenLog', this.caps.fallenLog, nLogs);
+    finalizeSlice('signpost', this.caps.signpost, nSign);
+    finalizeSlice('timberRamp', this.caps.timberRamp, nRamp);
+    finalizeSlice('beacon', this.caps.beacon, nBeacon, true);
     finalizeSlice('water', this.caps.water, nWater);
     this.pools.water.geometry.attributes.aWaterKind.needsUpdate = true;
 
@@ -643,6 +841,7 @@ export class WorldManager {
 
     this.chunkObstacles.set(chunkIdx, obstacles);
     this.chunkWaters.set(chunkIdx, waters);
+    this.chunkForkZones.set(chunkIdx, forkZones);
   }
 
   update(playerX, playerZ, sunDir) {
@@ -712,6 +911,16 @@ export class WorldManager {
     const out = [];
     for (let c = curChunk - 1; c <= curChunk + 1; c++) {
       const list = this.chunkObstacles.get(c);
+      if (list) out.push(...list);
+    }
+    return out;
+  }
+
+  getNearbyForkZones(z) {
+    const curChunk = Math.floor(Math.max(0, -z) / this.chunkLen);
+    const out = [];
+    for (let c = curChunk - 1; c <= curChunk + 1; c++) {
+      const list = this.chunkForkZones.get(c);
       if (list) out.push(...list);
     }
     return out;

@@ -18,6 +18,35 @@
     <div class="biome-rule"></div>
   </div>
 
+  <!-- Wolf Pack Pursuit / "Outrun the Night" HUD -->
+  <div id="chase-hud" aria-live="polite">
+    <div class="chase-card" id="chase-card">
+      <div class="chase-header">
+        <div class="chase-title-wrap">
+          <svg class="wolf-eyes-icon" viewBox="0 0 36 14" aria-hidden="true">
+            <path d="M2 5 L13 9 L10 12 L3 9 Z" />
+            <path d="M34 5 L23 9 L26 12 L33 9 Z" />
+          </svg>
+          <span class="chase-title" id="chase-title">Outrun the Pack</span>
+        </div>
+        <span class="chase-gap" id="chase-gap">12m</span>
+      </div>
+      <div class="chase-bar-track">
+        <div class="chase-bar-fill" id="chase-bar-fill"></div>
+      </div>
+      <div class="chase-notice" id="chase-notice"></div>
+    </div>
+  </div>
+
+  <!-- Branching Trail Fork Choice & Reward HUD -->
+  <div id="fork-hud" aria-live="polite">
+    <div class="fork-pill" id="fork-pill">
+      <span class="fork-opt left" id="fork-left">◀ Safe Valley</span>
+      <span class="fork-divider" id="fork-divider">|</span>
+      <span class="fork-opt right" id="fork-right">Daredevil Ridge ▶</span>
+    </div>
+  </div>
+
   <!-- Floating Dynamic Rein-Steering Indicator (tracks thumb anywhere on screen) -->
   <div id="floating-rein" aria-hidden="true">
     <div class="floating-rein-track">
@@ -35,6 +64,7 @@
           <span class="dist-unit">m</span>
         </div>
         <div class="elev-readout" id="hud-elevation">42 m ASL</div>
+        <div class="outrun-badge" id="hud-outrun-badge" hidden>0 Outrun</div>
       </div>
 
       <div class="top-right-controls">

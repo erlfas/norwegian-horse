@@ -151,6 +151,56 @@ export function createNordicPropAssets(textures, sharedUniforms) {
   const waterPlaneGeo = new THREE.PlaneGeometry(1, 1, 1, 1);
   waterPlaneGeo.rotateX(-Math.PI * 0.5);
 
+  // 7. Nordic Fork Signpost (Stacked Varde Stone Cairn + Weathered Timber Post + Dual Cross-Arms)
+  const signParts = [];
+  for (let s = 0; s < 3; s++) {
+    const stone = new THREE.DodecahedronGeometry(0.58 - s * 0.12, 0);
+    stone.scale(1.25, 0.55, 1.15);
+    stone.translate(0, 0.22 + s * 0.28, 0);
+    signParts.push(stone);
+  }
+  const post = new THREE.CylinderGeometry(0.09, 0.12, 2.85, 7);
+  post.translate(0, 1.65, 0);
+  signParts.push(post);
+
+  const armL = new THREE.BoxGeometry(1.35, 0.22, 0.08);
+  armL.rotateZ(0.12);
+  armL.translate(-0.58, 2.68, 0.06);
+  signParts.push(armL);
+
+  const armR = new THREE.BoxGeometry(1.35, 0.22, 0.08);
+  armR.rotateZ(-0.14);
+  armR.translate(0.58, 2.46, -0.06);
+  signParts.push(armR);
+  const forkSignpostGeo = BufferGeometryUtils.mergeGeometries(
+    signParts.map((g) => (g.index ? g.toNonIndexed() : g))
+  );
+
+  // 8. Broken Nordic Timber Bridge / Gorge Launch Ramp
+  const rampParts = [];
+  for (const side of [-1.65, 1.65]) {
+    const beam = new THREE.CylinderGeometry(0.14, 0.16, 4.2, 7);
+    beam.rotateX(Math.PI * 0.5 + 0.16); // Tilted up toward -Z launch!
+    beam.translate(side, 0.36, 0);
+    rampParts.push(beam);
+  }
+  for (let pIdx = 0; pIdx < 8; pIdx++) {
+    const t = pIdx / 7; // 0 (back +Z) -> 1 (front launch lip -Z)
+    const pz = lerp(1.75, -1.75, t);
+    const py = lerp(0.08, 0.66, t);
+    const plankW = 3.8 - (pIdx === 7 ? 0.35 : 0);
+    const plank = new THREE.BoxGeometry(plankW, 0.10, 0.38);
+    plank.rotateX(0.16);
+    plank.rotateY((pIdx % 2 === 0 ? 1 : -1) * 0.025);
+    plank.translate(0, py, pz);
+    rampParts.push(plank);
+  }
+  const timberRampGeo = BufferGeometryUtils.mergeGeometries(rampParts);
+
+  // 9. Glowing Waystone / Torch / Cloudberry Sanctuary Beacon Crystal
+  const beaconOrbGeo = new THREE.OctahedronGeometry(0.26, 1);
+  beaconOrbGeo.scale(0.85, 1.35, 0.85);
+
   const mats = {
     spruceTrunk: new THREE.MeshStandardMaterial({
       map: textures.spruceBark,
@@ -201,6 +251,19 @@ export function createNordicPropAssets(textures, sharedUniforms) {
       color: 0x6f805e,
       roughness: 0.88
     }),
+    timber: new THREE.MeshStandardMaterial({
+      map: textures.spruceBark,
+      bumpMap: textures.spruceBump,
+      bumpScale: 0.04,
+      color: 0x7a624c,
+      roughness: 0.86
+    }),
+    beaconGlow: new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      emissive: new THREE.Color(0xffffff),
+      emissiveIntensity: 3.4,
+      roughness: 0.2
+    }),
     water: createReflectiveWaterMaterial(sharedUniforms)
   };
 
@@ -216,6 +279,9 @@ export function createNordicPropAssets(textures, sharedUniforms) {
       boulderGeo,
       cragGeo,
       fallenLogGeo,
+      forkSignpostGeo,
+      timberRampGeo,
+      beaconOrbGeo,
       waterPlaneGeo
     },
     mats

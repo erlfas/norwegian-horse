@@ -468,6 +468,7 @@ export const NordicVignetteGradeShader = {
     uVignette: { value: 0.36 },
     uSprintRush: { value: 0.0 },
     uStumbleFlash: { value: 0.0 },
+    uChaseDanger: { value: 0.0 },
     uTime: { value: 0.0 }
   },
   vertexShader: `
@@ -482,12 +483,13 @@ export const NordicVignetteGradeShader = {
     uniform float uVignette;
     uniform float uSprintRush;
     uniform float uStumbleFlash;
+    uniform float uChaseDanger;
     uniform float uTime;
     varying vec2 vUv;
 
     void main() {
       vec2 centered = vUv - 0.5;
-      float ca = uSprintRush * 0.0045 * dot(centered, centered) * 4.0;
+      float ca = (uSprintRush * 0.0045 + uChaseDanger * 0.003) * dot(centered, centered) * 4.0;
       float r = texture2D(tDiffuse, vUv + centered * ca).r;
       float g = texture2D(tDiffuse, vUv).g;
       float b = texture2D(tDiffuse, vUv - centered * ca).b;
@@ -499,11 +501,14 @@ export const NordicVignetteGradeShader = {
 
       vec2 vigUv = centered * vec2(1.12, 1.24);
       float dist = length(vigUv);
-      float vigAmt = uVignette + uSprintRush * 0.16 + uStumbleFlash * 0.28;
+      float pulse = 0.75 + 0.25 * sin(uTime * 7.5);
+      float vigAmt = uVignette + uSprintRush * 0.16 + uStumbleFlash * 0.28 + uChaseDanger * 0.22 * pulse;
       float vig = 1.0 - smoothstep(0.32, 0.92, dist) * vigAmt;
       col *= vig;
 
       col += vec3(0.22, 0.04, 0.02) * uStumbleFlash * smoothstep(0.25, 0.85, dist);
+      // Subtle predator heartbeat amber-crimson edge glow when wolves close in!
+      col += vec3(0.18, 0.045, 0.015) * uChaseDanger * pulse * smoothstep(0.32, 0.92, dist);
 
       float grain = fract(sin(dot(vUv * (uTime * 0.07 + 1.0), vec2(12.9898, 78.233))) * 43758.5453);
       col += (grain - 0.5) * 0.011;

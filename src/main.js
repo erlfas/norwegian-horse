@@ -11,7 +11,8 @@ import {
   clamp,
   lerp,
   simplex,
-  getTrailTangentAngle,
+  getActiveBranchTangentAngle,
+  getForkStateAtZ,
   getTerrainInfo,
   getTerrainHeight
 } from './math/terrain.js';
@@ -21,6 +22,7 @@ import { WorldManager } from './world/WorldManager.js';
 import { HoofTrackSystem } from './world/HoofTrackSystem.js';
 import { HoofParticleSystem } from './world/HoofParticleSystem.js';
 import { HorseAndRiderRig } from './entities/HorseAndRiderRig.js';
+import { WolfPackSystem } from './entities/WolfPackSystem.js';
 import { NordicAtmosphere } from './atmosphere/NordicAtmosphere.js';
 import { NordicAudioEngine } from './audio/NordicAudioEngine.js';
 
@@ -129,6 +131,17 @@ const ui = {
   startKeysText: document.getElementById('start-keys-text'),
   distance: document.getElementById('hud-distance'),
   elevation: document.getElementById('hud-elevation'),
+  outrunBadge: document.getElementById('hud-outrun-badge'),
+  chaseHud: document.getElementById('chase-hud'),
+  chaseCard: document.getElementById('chase-card'),
+  chaseTitle: document.getElementById('chase-title'),
+  chaseGap: document.getElementById('chase-gap'),
+  chaseBarFill: document.getElementById('chase-bar-fill'),
+  chaseNotice: document.getElementById('chase-notice'),
+  forkHud: document.getElementById('fork-hud'),
+  forkLeft: document.getElementById('fork-left'),
+  forkDivider: document.getElementById('fork-divider'),
+  forkRight: document.getElementById('fork-right'),
   timeLabel: document.getElementById('hud-time'),
   celestialDot: document.getElementById('hud-celestial-dot'),
   btnTime: document.getElementById('btn-time'),
@@ -199,6 +212,37 @@ const audio = new NordicAudioEngine(({ muted, state }) => {
   }
 });
 
+let openJumpBonusCooldown = 0;
+
+const wolfPack = new WolfPackSystem(scene, textures, audio, hoofParticles, (evt) => {
+  if (evt.type === 'chase_warning') {
+    hapticPulse([22, 40, 35]);
+    // Hide biome banner temporarily so chase warning takes clean focus
+    if (ui.biomeBanner) ui.biomeBanner.classList.remove('visible');
+  } else if (evt.type === 'chase_started') {
+    // Auto-step up from Walk/Trot to at least Canter when wolves charge!
+    if (player.paceIndex < 2) setPaceIndex(2);
+    hapticPulse([18, 25, 28]);
+  } else if (evt.type === 'wolf_nip') {
+    // Panicked adrenaline horse bolt when nipped at the heels!
+    player.stamina = Math.max(0.08, player.stamina - 0.30);
+    player.speed = Math.max(player.speed, 22.8);
+    player.stumbleShock = 0.85;
+    camState.shakeTrauma = Math.min(1.0, camState.shakeTrauma + 0.78);
+    camState.dipVel -= 2.6;
+    hapticPulse([45, 30, 55]);
+  } else if (evt.type === 'chase_escaped') {
+    // Reward: Full 100% golden stamina surge on outrunning the pack!
+    player.stamina = 1.0;
+    player.staminaExhausted = false;
+    hapticPulse([14, 30, 22, 30, 28]);
+    if (ui.outrunBadge) {
+      ui.outrunBadge.hidden = false;
+      ui.outrunBadge.textContent = `${evt.count} Outrun`;
+    }
+  }
+});
+
 const startY = getTerrainHeight(0, 0);
 const player = {
   started: false,
@@ -217,9 +261,26 @@ const player = {
   terrainPitch: 0,
   stumbleCooldown: 0,
   stumbleShock: 0,
+  rawDistance: 0,
+  bonusDistance: 0,
   distanceTraveled: 0,
+  ridgesCleared: 0,
   currentBiomeId: -1
 };
+
+const claimedSprings = new Set();
+const resolvedGorges = new Set();
+const forkToast = {
+  text: '',
+  tone: 'reward-tint',
+  timer: 0
+};
+
+function showForkToast(text, tone = 'reward-tint', duration = 2.7) {
+  forkToast.text = text;
+  forkToast.tone = tone;
+  forkToast.timer = duration;
+}
 
 const camState = {
   pos: new THREE.Vector3(0, startY + 3.4, 6.2),
@@ -401,13 +462,27 @@ function triggerJump() {
   else audio.unlock();
   if (!player.isAirborne && player.stamina > 0.06) {
     player.isAirborne = true;
-    player.airVelY = 7.75 + Math.min(1.3, player.speed * 0.045);
+    // Extra upward launch kick if jumping off the Daredevil Timber Bridge Ramp!
+    const fkNow = getForkStateAtZ(player.z);
+    const onRamp =
+      fkNow.active &&
+      fkNow.u >= 0.46 &&
+      fkNow.u <= 0.575 &&
+      Math.abs(player.x - fkNow.dareX) < fkNow.dareHalfW + 1.2;
+    const rampBoost = onRamp ? 1.35 : 0.0;
+
+    player.airVelY = 7.75 + Math.min(1.3, player.speed * 0.045) + rampBoost;
     player.stamina = Math.max(0, player.stamina - 0.08);
     camState.dipVel += 1.6;
     audio.playOneShot('jump_exertion', 0.72, 0.96 + Math.random() * 0.08);
-    hapticPulse(14);
+    hapticPulse(onRamp ? [16, 20, 18] : 14);
     reinState.hasJumped = true;
     checkCoachProgress();
+    if (player.speed > 13.5 && openJumpBonusCooldown <= 0) {
+      if (wolfPack.registerCleanJump(false)) {
+        openJumpBonusCooldown = 3.2;
+      }
+    }
   }
 }
 
@@ -765,16 +840,40 @@ function triggerStumble(kind) {
   audio.playOneShot('stumble_impact', 0.82, 0.95 + Math.random() * 0.1);
   audio.playOneShot('horse_snort', 0.68, 1.06);
   hapticPulse([32, 28, 42]);
+  wolfPack.registerPlayerStumble();
 }
 
 function evaluateObstacleCollisions(dt, groundY) {
+  const clearance = player.y - groundY;
+  const nearby = world.getNearbyObstacles(player.z);
+
+  // Reward clean mid-air leaps directly over fallen logs, rocky streams, and boulders!
+  if (player.isAirborne) {
+    for (const obs of nearby) {
+      if (obs.kind === 'tree' || obs.kind === 'boulder' || obs._leapRewarded === Math.floor(-player.z / 30)) continue;
+      if (clearance >= obs.jumpHeight * 0.56) {
+        const dx = player.x - obs.x;
+        const dz = player.z - obs.z;
+        const cosY = Math.cos(-obs.yaw);
+        const sinY = Math.sin(-obs.yaw);
+        const localX = dx * cosY - dz * sinY;
+        const localZ = dx * sinY + dz * cosY;
+        if (Math.abs(localX) < obs.halfWidth + 0.65 && Math.abs(localZ) < obs.depth + 0.85) {
+          obs._leapRewarded = Math.floor(-player.z / 30);
+          player.stamina = Math.min(1.0, player.stamina + 0.15);
+          player.staminaExhausted = false;
+          player.speed = Math.min(MAX_SPRINT_SPEED + 1.2, player.speed + 2.1);
+          wolfPack.registerCleanJump(true);
+          hapticPulse([10, 24, 16]);
+        }
+      }
+    }
+  }
+
   if (player.stumbleCooldown > 0) {
     player.stumbleCooldown -= dt;
     return;
   }
-
-  const clearance = player.y - groundY;
-  const nearby = world.getNearbyObstacles(player.z);
 
   for (const obs of nearby) {
     if (obs.kind === 'tree' || obs.kind === 'boulder') {
@@ -817,6 +916,59 @@ function evaluateObstacleCollisions(dt, groundY) {
   }
 }
 
+function evaluateForkZones(groundY) {
+  const zones = world.getNearbyForkZones(player.z);
+  for (const zItem of zones) {
+    if (zItem.kind === 'stamina_spring') {
+      if (claimedSprings.has(zItem.forkIndex)) continue;
+      const dx = player.x - zItem.x;
+      const dz = player.z - zItem.z;
+      if (dx * dx + dz * dz <= zItem.radius * zItem.radius) {
+        claimedSprings.add(zItem.forkIndex);
+        player.stamina = Math.min(1.0, player.stamina + 0.34);
+        player.staminaExhausted = false;
+        hoofParticles.spawnBurst(
+          new THREE.Vector3(player.x, groundY, player.z),
+          player.heading,
+          player.speed,
+          'water',
+          18,
+          1.2
+        );
+        audio.playHoofbeat('water', 0.85, true);
+        audio.playOneShot('horse_snort', 0.55, 1.04);
+        hapticPulse([12, 22, 14]);
+        showForkToast('Safe Valley Spring · +34% Stamina', 'safe-tint', 2.6);
+      }
+    } else if (zItem.kind === 'daredevil_gorge') {
+      if (resolvedGorges.has(zItem.forkIndex)) continue;
+      if (Math.abs(player.x - zItem.x) > zItem.halfWidth + 1.4) continue;
+
+      // Player is crossing the chasm span between launch lip and landing ledge
+      if (player.z <= zItem.zMid + 1.6 && player.z >= zItem.zLand - 3.2) {
+        if (player.isAirborne || player.y >= zItem.launchY - 0.95) {
+          // HEROIC DAREDEVIL GORGE CLEAR!
+          resolvedGorges.add(zItem.forkIndex);
+          player.ridgesCleared += 1;
+          player.bonusDistance += 120;
+          player.stamina = Math.min(1.0, player.stamina + 0.45);
+          player.staminaExhausted = false;
+          player.speed = Math.min(MAX_SPRINT_SPEED + 1.8, Math.max(player.speed + 2.8, 22.5));
+          wolfPack.registerDaredevilGorgeLeap();
+          audio.playOneShot('horse_snort', 0.72, 1.1);
+          hapticPulse([14, 24, 18, 24, 26]);
+          showForkToast('Daredevil Gorge Cleared! +120m · +45% Stamina', 'reward-tint', 3.1);
+        } else if (!player.isAirborne && player.y < zItem.launchY - 1.35) {
+          // Dropped into the ravine cleft without jumping!
+          resolvedGorges.add(zItem.forkIndex);
+          triggerStumble('rock_ledge');
+          showForkToast('Missed Gorge Leap · Scrambled Ravine', 'dare-tint', 2.3);
+        }
+      }
+    }
+  }
+}
+
 let lastTime = performance.now();
 let elapsed = 0;
 
@@ -829,6 +981,8 @@ function animate(nowMs) {
   lastTime = nowMs;
   elapsed += dt;
   sharedUniforms.uTime.value = elapsed;
+  if (openJumpBonusCooldown > 0) openJumpBonusCooldown -= dt;
+  if (forkToast.timer > 0) forkToast.timer = Math.max(0, forkToast.timer - dt);
 
   if (player.started) {
     if (keys.up || keys.down) {
@@ -875,7 +1029,7 @@ function animate(nowMs) {
 
     const tInfoCur = getTerrainInfo(player.x, player.z);
     if (Math.abs(steerInput) < 0.03 && tInfoCur.trailFactor > 0.2) {
-      const trailYaw = getTrailTangentAngle(player.z);
+      const trailYaw = getActiveBranchTangentAngle(player.x, player.z);
       let diff = trailYaw - player.heading;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
@@ -896,7 +1050,8 @@ function animate(nowMs) {
     const vz = -Math.cos(player.heading) * stepDist;
     player.x += vx;
     player.z += vz;
-    if (-vz > 0) player.distanceTraveled = Math.max(player.distanceTraveled, -player.z);
+    if (-vz > 0) player.rawDistance = Math.max(player.rawDistance, -player.z);
+    player.distanceTraveled = player.rawDistance + player.bonusDistance;
   } else {
     player.speed = 0;
     player.turnRate = 0;
@@ -944,6 +1099,7 @@ function animate(nowMs) {
 
   if (player.started) {
     evaluateObstacleCollisions(dt, groundY);
+    evaluateForkZones(groundY);
   }
   player.stumbleShock = Math.max(0, player.stumbleShock - dt * 2.6);
 
@@ -986,7 +1142,25 @@ function animate(nowMs) {
 
   hoofTracks.update(elapsed);
   hoofParticles.update(dt);
-  audio.update(dt, player.speed, MAX_SPRINT_SPEED, player.isSprinting, tInfo.bw, atmoState.nightFactor);
+
+  // Update Pursuing Nordic Wolf Pack ("Outrun the Night")
+  const chaseState = wolfPack.update(dt, elapsed, player, atmoState.nightFactor, tInfo.bw, tInfo.branch);
+  const chaseAudioIntensity =
+    chaseState.phase === 'pursuit'
+      ? 0.45 + chaseState.dangerLevel * 0.55
+      : chaseState.phase === 'warning'
+        ? 0.25
+        : 0.0;
+
+  audio.update(
+    dt,
+    player.speed,
+    MAX_SPRINT_SPEED,
+    player.isSprinting,
+    tInfo.bw,
+    atmoState.nightFactor,
+    chaseAudioIntensity
+  );
 
   const springK = 125.0;
   const springDamp = 14.5;
@@ -1003,10 +1177,15 @@ function animate(nowMs) {
   const portraitDistBoost = portraitFactor * 1.05;
   const portraitFovBoost = portraitFactor * 15.5;
 
+  const onHighRidge = tInfo.branch === 'daredevil' && tInfo.fork.active ? tInfo.fork.splitEnv : 0;
   const followDist =
     (player.started ? lerp(5.1, 6.25, speedNorm) + (player.isSprinting ? 0.45 : 0) : 4.7) +
-    portraitDistBoost;
-  const followHeight = (player.started ? lerp(2.55, 2.85, speedNorm) : 2.35) + portraitFactor * 0.28;
+    portraitDistBoost +
+    onHighRidge * 0.45;
+  const followHeight =
+    (player.started ? lerp(2.55, 2.85, speedNorm) : 2.35) +
+    portraitFactor * 0.28 +
+    onHighRidge * 0.35;
   const lateralSwing = player.started
     ? clamp(player.turnRate * 0.85, -1.25, 1.25) * (1.0 - portraitFactor * 0.35)
     : 1.15 * (1.0 - portraitFactor * 0.45);
@@ -1049,7 +1228,9 @@ function animate(nowMs) {
   const baseTargetFov = player.isSprinting
     ? 81.5
     : lerp(59.0, 71.5, clamp(player.speed / 20.5, 0, 1));
-  const targetFov = clamp(baseTargetFov + portraitFovBoost, 58.0, 96.0);
+  const chaseFovBoost = chaseState.phase === 'pursuit' ? 2.5 + chaseState.dangerLevel * 3.0 : 0;
+  const ridgeFovBoost = onHighRidge * 3.2;
+  const targetFov = clamp(baseTargetFov + portraitFovBoost + chaseFovBoost + ridgeFovBoost, 58.0, 97.0);
   if (Math.abs(camera.fov - targetFov) > 0.02) {
     camera.fov = lerp(camera.fov, targetFov, Math.min(1, dt * 6.2));
     camera.updateProjectionMatrix();
@@ -1062,10 +1243,82 @@ function animate(nowMs) {
     Math.min(1, dt * 6.0)
   );
   gradePass.uniforms.uStumbleFlash.value = player.stumbleShock;
+  gradePass.uniforms.uChaseDanger.value = lerp(
+    gradePass.uniforms.uChaseDanger.value,
+    chaseState.dangerLevel,
+    Math.min(1, dt * 4.5)
+  );
+
+  // Update Wolf Pack Chase HUD
+  if (ui.chaseHud) {
+    ui.chaseHud.classList.toggle('visible', chaseState.active);
+    if (chaseState.active) {
+      const isDanger = chaseState.phase === 'pursuit' && chaseState.dangerLevel > 0.62;
+      const isEscaped = chaseState.phase === 'escaped';
+      ui.chaseCard.classList.toggle('danger', isDanger);
+      ui.chaseCard.classList.toggle('escaped', isEscaped);
+
+      if (chaseState.phase === 'warning') {
+        ui.chaseTitle.textContent = chaseState.isNight ? 'Night Pack Stalking!' : 'Wolf Pack Stalking!';
+        ui.chaseGap.textContent = 'Spur Ahead';
+        ui.chaseBarFill.style.transform = 'scaleX(0.04)';
+      } else if (chaseState.phase === 'pursuit') {
+        ui.chaseTitle.textContent = chaseState.isNight ? 'Outrun the Night' : 'Outrun the Pack';
+        ui.chaseGap.textContent = `${chaseState.gapMeters}m behind`;
+        ui.chaseBarFill.style.transform = `scaleX(${chaseState.escapeProgress.toFixed(3)})`;
+      } else if (isEscaped) {
+        ui.chaseTitle.textContent = 'Pack Outrun!';
+        ui.chaseGap.textContent = '+100% Stamina';
+        ui.chaseBarFill.style.transform = 'scaleX(1)';
+      }
+
+      ui.chaseNotice.textContent = chaseState.notice || '';
+    }
+  }
+
+  // Update Branching Trail Fork HUD (Directional Split Preview, Gorge Prompt & Completion Toast)
+  if (ui.forkHud && player.started) {
+    ui.forkHud.classList.toggle('shifted-down', chaseState.active);
+    const fk = tInfo.fork;
+    let showFork = false;
+
+    if (forkToast.timer > 0) {
+      showFork = true;
+      ui.forkLeft.textContent = forkToast.text;
+      ui.forkLeft.className = `fork-opt ${forkToast.tone}`;
+      ui.forkDivider.style.display = 'none';
+      ui.forkRight.style.display = 'none';
+    } else if (fk && (fk.approaching || (fk.active && fk.u < 0.20))) {
+      showFork = true;
+      ui.forkDivider.style.display = '';
+      ui.forkRight.style.display = '';
+      if (fk.daredevilSide > 0) {
+        ui.forkLeft.textContent = '◀ Safe Valley (+Stamina)';
+        ui.forkLeft.className = 'fork-opt safe-tint';
+        ui.forkRight.textContent = 'Daredevil Ridge (+120m · Gorge) ▶';
+        ui.forkRight.className = 'fork-opt dare-tint';
+      } else {
+        ui.forkLeft.textContent = '◀ Daredevil Ridge (+120m · Gorge)';
+        ui.forkLeft.className = 'fork-opt dare-tint';
+        ui.forkRight.textContent = 'Safe Valley (+Stamina) ▶';
+        ui.forkRight.className = 'fork-opt safe-tint';
+      }
+    } else if (fk && fk.active && tInfo.branch === 'daredevil' && fk.u >= 0.20 && fk.u <= 0.56 && !resolvedGorges.has(fk.forkIndex)) {
+      showFork = true;
+      ui.forkLeft.textContent = '⚡ Daredevil Ridge — Jump the Broken Bridge!';
+      ui.forkLeft.className = 'fork-opt dare-tint';
+      ui.forkDivider.style.display = 'none';
+      ui.forkRight.style.display = 'none';
+    }
+
+    ui.forkHud.classList.toggle('visible', showFork);
+  }
 
   if (player.started && tInfo.bw.dominant !== player.currentBiomeId) {
     player.currentBiomeId = tInfo.bw.dominant;
-    showBiomeAnnouncement(player.currentBiomeId);
+    if (!chaseState.active) {
+      showBiomeAnnouncement(player.currentBiomeId);
+    }
   }
 
   ui.distance.textContent = Math.floor(player.distanceTraveled).toLocaleString();

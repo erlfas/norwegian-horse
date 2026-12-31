@@ -12,6 +12,10 @@ A playable 3D third-person horseback riding game set across an evolving Norwegia
   2. **Birch & Scots Pine Ridge (600–1,200 m)** — Rolling uphill climb with peeling white silver birch, coppery Scots pine, bilberry undergrowth, lichen-speckled granite, and shallow rocky streams to leap across.
   3. **Windswept Highland Moor (1,200–1,800 m)** — Stunted wind-gnarled trees, rust-colored autumn heather, reindeer lichen, misty peat bog pools, and glacial erratic boulders.
   4. **Alpine Ridge & Valley Descent (1,800–2,400 m)** — Narrow wet mountain slate trail flanked by jagged granite crags, normal-mapped *sastrugi* snowdrifts with glacial subsurface scattering and ice micro-sparkles, and distant fjord mountain silhouettes descending back into the valley.
+- **Pursuing Wolf Pack ("Outrun the Night" Chase Phases)**: Articulated procedural Norwegian timber wolves with glowing HDR amber eyes, rotary bounding gallop animation, and echoing howls/snarls emerge from the treeline to hunt you (prowling even faster after nightfall). Outpace them at Full Gallop/Sprint and nail **Clean Leaps** over logs, streams, and rocks (`+Gap` & `+15% Stamina`) to break away for a full **100% Stamina Surge**—while stumbling or slowing lets flanker wolves lunge alongside your stirrups and nip at your horse's heels.
+- **Branching Trail Forks (Safe Valley vs. Daredevil Ridge)**: Every 360 m (starting at 165 m), a stacked *Varde* stone cairn and dual timber signpost with glowing emerald/amber waystone beacons splits the trail around a central crag island into two distinct paths:
+  - **Safe Valley Route**: Wide sheltered path with a shimmering Mountain Spring sanctuary that restores **`+34% Stamina`**.
+  - **Daredevil Ridge**: Narrow elevated cliffside ledge (`+4.5 m`) culminating in an angled **Broken Timber Bridge** leap across a mountain gorge—clearing the chasm awards **`+120 m` shortcut distance**, **`+45% Stamina`**, a landing speed boost, and shakes pursuing wolves back by **`+9 m`**.
 - **Dynamic Day-and-Night Cycle & Nordic Sky**: Continuous ~2.5-minute celestial loop interpolating Dawn, Midday, Golden Hour, Blue Hour, and Night—complete with slanted additive volumetric god-rays, twinkling boreal starfield, procedural moon, shimmering **Aurora Borealis** curtains, and reflective water planes catching sky, aurora, sun/moon glints, and saddle lantern light.
 - **Surface-Aware Audio & Adaptive Nordic Soundtrack**: Static pre-generated MP3 sound effects and Hardanger fiddle / cello drone / frame drum music (`public/audio/`) mixed through the Web Audio API—syncing mud, gravel, snow, and water hoofbeats directly to each hoof strike, crossfading biome/night ambiences, dynamically filtering music intensity with speed and sprint bursts, and falling back to procedural Web Audio synthesis if offline.
 - **Cinematic Post-Processing**: HDR `EffectComposer` pipeline with `UnrealBloomPass`, `ACESFilmicToneMapping`, directional sprint/stumble vignette, and subtle film grain.
@@ -62,14 +66,17 @@ npm run dev
 
 Open `http://127.0.0.1:8765` in your browser.
 
-### Production Build
+### Production Build & Automated Tests
 
 ```bash
+npm test
 npm run build
 npm run preview
 ```
 
-The production static bundle is output to `dist/`.
+- `npm test` runs the 18-test automated regression suite (`tests/*.test.js`) protecting terrain/fork topology, `+Y` triangle winding, Catmull-Rom loft geometry & PBR texture color spaces, multi-scale snow normal mapping & subsurface scattering shaders, D3D11/HLSL `NaN` bloom guards, 4-beat gallop kinematics, pursuing wolf pack AI, and static MP3 asset/security integrity.
+- The production static bundle is output to `dist/`.
+- For an in-depth technical breakdown of every procedural shader, rendering invariant, and gameplay system, see [docs/ARCHITECTURE_AND_GRAPHICS.md](docs/ARCHITECTURE_AND_GRAPHICS.md).
 
 ### Regenerating Static Audio (Optional)
 
@@ -85,7 +92,7 @@ ELEVENLABS_API_KEY=your_key_here npm run generate:audio -- --force
 
 This repository includes a preconfigured `netlify.toml`:
 
-- **Build command**: `npm run build`
+- **Build command**: `npm test && npm run build`
 - **Publish directory**: `dist`
 - **Environment variables**: None required (all audio assets are served statically from `public/audio/`)
 

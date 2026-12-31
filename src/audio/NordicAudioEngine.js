@@ -409,10 +409,44 @@ export class NordicAudioEngine {
       g.connect(this.sfxBus);
       src.start(now, Math.random() * 0.5);
       src.stop(now + 0.38);
+    } else if (id === 'wolf_howl') {
+      // Haunting procedural resonant wolf howl glide fallback
+      const osc = this.ctx.createOscillator();
+      const flt = this.ctx.createBiquadFilter();
+      const g = this.ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(270 * rate, now);
+      osc.frequency.exponentialRampToValueAtTime(430 * rate, now + 0.65);
+      osc.frequency.setValueAtTime(420 * rate, now + 1.35);
+      osc.frequency.exponentialRampToValueAtTime(235 * rate, now + 2.4);
+      flt.type = 'bandpass';
+      flt.frequency.setValueAtTime(620, now);
+      flt.Q.value = 3.2;
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(volume * 0.45, now + 0.45);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 2.5);
+      osc.connect(flt);
+      flt.connect(g);
+      g.connect(this.sfxBus);
+      osc.start(now);
+      osc.stop(now + 2.55);
+    } else if (id === 'wolf_snarl') {
+      // Guttural procedural wolf growl fallback
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(98 * rate, now);
+      osc.frequency.linearRampToValueAtTime(72 * rate, now + 0.45);
+      g.gain.setValueAtTime(volume * 0.38, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
+      osc.connect(g);
+      g.connect(this.sfxBus);
+      osc.start(now);
+      osc.stop(now + 0.52);
     }
   }
 
-  update(dt, speed, maxSprintSpeed, isSprinting, biomeWeights, nightFactor) {
+  update(dt, speed, maxSprintSpeed, isSprinting, biomeWeights, nightFactor, chaseIntensity = 0) {
     if (!this.unlocked || !this.ctx) return;
     const now = this.ctx.currentTime;
     const speedRatio = clamp(speed / maxSprintSpeed, 0, 1);
@@ -442,10 +476,12 @@ export class NordicAudioEngine {
       this.procHighlandWind.flt.frequency.setTargetAtTime(260 + speed * 16, now, 0.2);
     }
 
-    const nightMellow = lerp(1.0, 0.68, nightFactor);
-    const targetCutoff = (750 + Math.pow(speedRatio, 1.25) * 6800 + (isSprinting ? 5500 : 0)) * nightMellow;
-    const targetMusicVol = lerp(0.32, 0.64, speedRatio) + (isSprinting ? 0.12 : 0);
-    const targetBassGain = isSprinting ? 5.5 : speedRatio * 2.5;
+    const nightMellow = lerp(1.0, 0.68, nightFactor * (1.0 - chaseIntensity * 0.75));
+    const targetCutoff =
+      (750 + Math.pow(speedRatio, 1.25) * 6800 + (isSprinting ? 5500 : 0) + chaseIntensity * 4200) *
+      nightMellow;
+    const targetMusicVol = lerp(0.32, 0.64, speedRatio) + (isSprinting ? 0.12 : 0) + chaseIntensity * 0.14;
+    const targetBassGain = (isSprinting ? 5.5 : speedRatio * 2.5) + chaseIntensity * 3.5;
 
     this.musicFilter.frequency.setTargetAtTime(clamp(targetCutoff, 520, 16000), now, 0.25);
     this.musicGain.gain.setTargetAtTime(targetMusicVol, now, 0.35);

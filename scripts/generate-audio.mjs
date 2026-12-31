@@ -99,6 +99,22 @@ const AUDIO_MANIFEST = [
     prompt: 'Seamless quiet nocturnal Norwegian wilderness night air, subtle boreal breeze and distant owl'
   },
   {
+    id: 'wolf_howl',
+    kind: 'sfx',
+    duration: 2.8,
+    influence: 0.65,
+    loop: false,
+    prompt: 'Haunting wild Nordic timber wolf pack howl echoing across a dark mountain spruce forest at dusk, cinematic wildlife'
+  },
+  {
+    id: 'wolf_snarl',
+    kind: 'sfx',
+    duration: 1.5,
+    influence: 0.65,
+    loop: false,
+    prompt: 'Fierce wild wolf snarl, deep growl and hunting pant while sprinting outdoors, close realistic wildlife foley'
+  },
+  {
     id: 'music_nordic',
     kind: 'music',
     lengthMs: 35000,

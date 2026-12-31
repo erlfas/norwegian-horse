@@ -35,6 +35,8 @@ export const STATIC_AUDIO_MANIFEST = [
   { id: 'land_thud', url: '/audio/land_thud.mp3', kind: 'sfx', loop: false },
   { id: 'horse_snort', url: '/audio/horse_snort.mp3', kind: 'sfx', loop: false },
   { id: 'stumble_impact', url: '/audio/stumble_impact.mp3', kind: 'sfx', loop: false },
+  { id: 'wolf_howl', url: '/audio/wolf_howl.mp3', kind: 'sfx', loop: false },
+  { id: 'wolf_snarl', url: '/audio/wolf_snarl.mp3', kind: 'sfx', loop: false },
   { id: 'amb_spruce', url: '/audio/amb_spruce.mp3', kind: 'ambience', loop: true },
   { id: 'amb_highland', url: '/audio/amb_highland.mp3', kind: 'ambience', loop: true },
   { id: 'amb_night', url: '/audio/amb_night.mp3', kind: 'ambience', loop: true },
