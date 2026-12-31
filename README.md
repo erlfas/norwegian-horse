@@ -31,18 +31,19 @@ A playable 3D third-person horseback riding game set across an evolving Norwegia
 | `T` | Tap to advance lighting phase / Hold to fast-forward time of day |
 | `M` | Mute / unmute audio |
 
-### Mobile & Tablet (Multi-Touch)
+### Mobile & Smartphone ("Reins & Spur" Touch Controls)
 
-Touch controls appear automatically on mobile phones and tablets in both **Portrait** and **Landscape** orientations (with Dynamic Island / notch safe-area support and automatic portrait FOV framing):
+Designed for modern 19.5:9 smartphones such as the **Samsung Galaxy S25** in both **one-handed Portrait** and **two-handed Landscape** modes (with curved-edge Android back-gesture margins, 1-tap Fullscreen, automatic portrait FOV framing, and Android haptic feedback):
 
-| Control | Action |
+| Gesture / Control | Action |
 | --- | --- |
-| **Left Virtual Thumbstick** (or drag lower-left screen) | Smooth proportional analog steering (`←` / `→`) & push/pull (`▲` / `▼`) to step pace up or down |
-| **Pace & Stamina Pill** | Tap to cycle cruise pace (`Trot` → `Canter` → `Full Gallop`) |
-| **Jump Button** (bottom-right) | Leap over fallen logs, rocky streams, and boulders |
-| **Sprint Button** (bottom-right, hold) | Hold for stamina-limited Sprint Burst |
-| **Time Pill** (top-right) | Tap to advance lighting phase / Press-and-hold to fast-forward time |
-| **Sound Pill** (top-right) | Tap to mute / unmute audio |
+| **Slide Thumb Left / Right Anywhere** (or on the Rein Pad) | Dynamic chasing-anchor **Rein Steering** — reversing thumb direction turns immediately with zero dead travel |
+| **Flick Thumb Up (`↑`) While Steering** (or tap **⤴ Jump**) | **Jump** over fallen logs, rocky streams, and boulders without lifting your steering thumb |
+| **Flick Thumb Down (`↓`)** | Pull reins to step pace down smoothly |
+| **1-Tap Gait Selector (`Trot` \| `Canter` \| `Gallop`)** | Directly lock in your cruise speed without thumb fatigue |
+| **Hold `⚡ Sprint`** (or **Double-Tap & Hold** anywhere one-handed) | Stamina-limited **Sprint Burst** |
+| **Time Pill** (top-right) | Tap to advance lighting phase / Press-and-hold to fast-forward the sky |
+| **Sound & `⛶` Fullscreen** (top-right) | Mute/unmute audio or expand edge-to-edge fullscreen |
 
 ---
 

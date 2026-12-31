@@ -1,8 +1,8 @@
 :root {
-  --hud-bg: rgba(11, 16, 23, 0.56);
-  --hud-border: rgba(226, 234, 242, 0.14);
+  --hud-bg: rgba(11, 16, 23, 0.58);
+  --hud-border: rgba(226, 234, 242, 0.16);
   --hud-text: #eef3f7;
-  --hud-muted: rgba(218, 228, 238, 0.64);
+  --hud-muted: rgba(218, 228, 238, 0.66);
   --accent-amber: #eba044;
   --accent-sprint: #ffbe5c;
   --accent-ice: #9ec5e6;
@@ -45,7 +45,79 @@ canvas {
   touch-action: none;
 }
 
-/* Ultra-clean Minimalist Nordic HUD */
+/* ==========================================================================
+   FLOATING REIN-STEERING INDICATOR (APPEARS UNDER THUMB ANYWHERE ON SCREEN)
+   ========================================================================== */
+#floating-rein {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 132px;
+  height: 36px;
+  margin-left: -66px;
+  margin-top: -46px;
+  pointer-events: none;
+  z-index: 18;
+  opacity: 0;
+  transform: translate3d(-999px, -999px, 0) scale(0.92);
+  transition: opacity 0.16s ease;
+  will-change: transform, opacity;
+}
+
+#floating-rein.visible {
+  opacity: 1;
+}
+
+.floating-rein-track {
+  position: relative;
+  width: 100%;
+  height: 12px;
+  border-radius: 999px;
+  background: rgba(10, 15, 23, 0.56);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  border: 1px solid rgba(238, 243, 247, 0.24);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+
+.floating-rein-center {
+  position: absolute;
+  left: 50%;
+  top: 2px;
+  bottom: 2px;
+  width: 1.5px;
+  margin-left: -0.75px;
+  background: rgba(255, 255, 255, 0.35);
+}
+
+.floating-rein-fill {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 50%;
+  width: 0;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #eba044, #ffd28a);
+}
+
+.floating-rein-thumb {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 22px;
+  height: 22px;
+  margin-left: -11px;
+  margin-top: -11px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #ffe6be, #eba044);
+  border: 1.5px solid #fff5e4;
+  box-shadow: 0 2px 10px rgba(235, 160, 68, 0.65);
+  will-change: transform;
+}
+
+/* ==========================================================================
+   ULTRA-CLEAN MINIMALIST NORDIC HUD
+   ========================================================================== */
 #hud {
   position: fixed;
   inset: 0;
@@ -66,7 +138,7 @@ canvas {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
-  gap: 12px;
+  gap: 10px;
 }
 
 .hud-row.bottom {
@@ -78,7 +150,7 @@ canvas {
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
   border: 1px solid var(--hud-border);
-  border-radius: 10px;
+  border-radius: 11px;
   padding: 9px 14px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
 }
@@ -87,58 +159,60 @@ canvas {
 .telemetry-block {
   display: flex;
   align-items: baseline;
-  gap: 14px;
+  gap: 12px;
 }
 
 .dist-value {
-  font-size: 1.25rem;
+  font-size: 1.22rem;
   font-weight: 600;
   letter-spacing: 0.03em;
   font-variant-numeric: tabular-nums;
 }
 
 .dist-unit {
-  font-size: 0.75rem;
+  font-size: 0.74rem;
   color: var(--hud-muted);
   text-transform: uppercase;
   letter-spacing: 0.1em;
-  margin-left: 3px;
+  margin-left: 2px;
 }
 
 .elev-readout {
-  font-size: 0.76rem;
+  font-size: 0.75rem;
   color: var(--hud-muted);
-  letter-spacing: 0.06em;
+  letter-spacing: 0.05em;
   font-variant-numeric: tabular-nums;
   border-left: 1px solid var(--hud-border);
-  padding-left: 12px;
+  padding-left: 11px;
+  white-space: nowrap;
 }
 
-/* Top-right Time of Day & Mute Toggle */
+/* Top-right Time of Day, Audio & Fullscreen */
 .top-right-controls {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   pointer-events: auto;
 }
 
 .time-pill {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   min-height: 38px;
-  font-size: 0.78rem;
-  letter-spacing: 0.1em;
+  font-size: 0.76rem;
+  letter-spacing: 0.09em;
   text-transform: uppercase;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
   touch-action: manipulation;
+  white-space: nowrap;
   transition: border-color 0.2s ease, background 0.2s ease;
 }
 
-.time-pill:hover, .audio-btn:hover {
-  border-color: rgba(235, 160, 68, 0.45);
-  background: rgba(18, 25, 36, 0.74);
+.time-pill:hover, .audio-btn:hover, .icon-btn:hover {
+  border-color: rgba(235, 160, 68, 0.48);
+  background: rgba(18, 25, 36, 0.76);
 }
 
 .celestial-dot {
@@ -158,12 +232,32 @@ canvas {
   min-height: 38px;
   cursor: pointer;
   color: var(--hud-text);
-  font-size: 0.76rem;
+  font-size: 0.75rem;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   outline: none;
   touch-action: manipulation;
-  transition: border-color 0.2s ease, background 0.2s ease, opacity 0.2s ease;
+  white-space: nowrap;
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+.icon-btn {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 38px;
+  min-height: 38px;
+  padding: 6px 10px;
+  cursor: pointer;
+  color: var(--hud-text);
+  font-size: 0.98rem;
+  line-height: 1;
+  outline: none;
+  touch-action: manipulation;
+}
+
+body.fullscreen-supported .icon-btn {
+  display: flex;
 }
 
 .audio-status-dot {
@@ -189,10 +283,50 @@ canvas {
   50% { opacity: 1; transform: scale(1.2); }
 }
 
+/* Touch Gesture Onboarding Coach Pill */
+#touch-coach {
+  display: none;
+  align-self: center;
+  margin-top: auto;
+  margin-bottom: 148px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgba(9, 14, 22, 0.62);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(235, 180, 102, 0.32);
+  font-size: 0.68rem;
+  letter-spacing: 0.04em;
+  color: rgba(238, 243, 247, 0.88);
+  white-space: nowrap;
+  gap: 7px;
+  align-items: center;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+  transition: opacity 0.8s ease, transform 0.8s ease;
+}
+
+#touch-coach strong {
+  color: #ffd089;
+  font-weight: 600;
+}
+
+.coach-sep {
+  opacity: 0.4;
+}
+
+body.touch-enabled.ride-active #touch-coach {
+  display: flex;
+}
+
+#touch-coach.dismissed {
+  opacity: 0;
+  transform: translateY(6px);
+}
+
 /* Center Biome Fade-in Banner */
 #biome-banner {
   position: fixed;
-  top: calc(13% + env(safe-area-inset-top, 0px));
+  top: calc(14% + env(safe-area-inset-top, 0px));
   left: 50%;
   width: min(92vw, 620px);
   transform: translate(-50%, -8px);
@@ -211,17 +345,17 @@ canvas {
 .biome-kicker {
   font-size: 0.68rem;
   text-transform: uppercase;
-  letter-spacing: 0.34em;
-  color: rgba(235, 195, 136, 0.85);
+  letter-spacing: 0.32em;
+  color: rgba(235, 195, 136, 0.88);
   margin-bottom: 6px;
   text-shadow: 0 2px 10px rgba(0, 0, 0, 0.7);
 }
 
 .biome-title {
   font-family: Georgia, 'Times New Roman', serif;
-  font-size: clamp(1.15rem, 2.6vw, 2.05rem);
+  font-size: clamp(1.12rem, 2.6vw, 2.05rem);
   font-weight: 400;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.15em;
   text-transform: uppercase;
   color: #f6f8fa;
   text-shadow: 0 4px 22px rgba(0, 0, 0, 0.85);
@@ -234,7 +368,7 @@ canvas {
   background: linear-gradient(90deg, transparent, rgba(235, 178, 106, 0.75), transparent);
 }
 
-/* Bottom-left Pace, Speed & Stamina */
+/* Pace, Speed, Segmented Gait Bar & Stamina */
 .pace-panel {
   min-width: 220px;
   display: flex;
@@ -246,13 +380,13 @@ canvas {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  gap: 14px;
+  gap: 12px;
 }
 
 .pace-label {
-  font-size: 0.82rem;
+  font-size: 0.8rem;
   font-weight: 600;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.15em;
   text-transform: uppercase;
   color: var(--hud-text);
   transition: color 0.2s ease;
@@ -264,7 +398,7 @@ canvas {
 }
 
 .speed-readout {
-  font-size: 0.82rem;
+  font-size: 0.8rem;
   color: var(--hud-muted);
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.04em;
@@ -292,17 +426,50 @@ canvas {
   box-shadow: 0 0 8px rgba(255, 190, 92, 0.7);
 }
 
+/* Mobile 1-Tap Segmented Gait Selector */
+.gait-selector {
+  display: none;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  background: rgba(255, 255, 255, 0.06);
+  padding: 3px;
+  border-radius: 8px;
+}
+
+.gait-seg {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--hud-muted);
+  font-family: inherit;
+  font-size: 0.66rem;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  padding: 5px 7px;
+  border-radius: 6px;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.gait-seg.active {
+  background: rgba(226, 236, 246, 0.18);
+  border-color: rgba(235, 185, 115, 0.48);
+  color: #ffffff;
+}
+
 .stamina-wrap {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  margin-top: 2px;
+  margin-top: 1px;
 }
 
 .stamina-meta {
   display: flex;
   justify-content: space-between;
-  font-size: 0.64rem;
+  font-size: 0.63rem;
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--hud-muted);
@@ -329,7 +496,7 @@ canvas {
   background: linear-gradient(90deg, #9e3a33, #e06358);
 }
 
-/* Bottom-right Subtle Controls Legend */
+/* Bottom-right Desktop Controls Legend */
 .controls-hint {
   font-size: 0.7rem;
   color: var(--hud-muted);
@@ -352,7 +519,8 @@ canvas {
 }
 
 /* ==========================================================================
-   MOBILE & TABLET MULTI-TOUCH CONTROLS
+   GALAXY S25 / SMARTPHONE ERGONOMIC TOUCH DECK
+   Inset safely away from Android curved back-gesture edges & bottom home bar!
    ========================================================================== */
 #touch-controls {
   position: fixed;
@@ -366,100 +534,112 @@ canvas {
   pointer-events: none;
   padding:
     12px
-    calc(18px + env(safe-area-inset-right, 0px))
-    calc(18px + env(safe-area-inset-bottom, 0px))
-    calc(18px + env(safe-area-inset-left, 0px));
+    calc(24px + env(safe-area-inset-right, 0px))
+    calc(22px + env(safe-area-inset-bottom, 0px))
+    calc(24px + env(safe-area-inset-left, 0px));
 }
 
 body.touch-enabled #touch-controls {
   display: flex;
 }
 
-body.touch-enabled .controls-hint {
+body.touch-enabled .controls-hint,
+body.touch-enabled #desktop-pace-pips {
   display: none;
 }
 
-/* Center the Pace & Stamina pill neatly between thumb controls on touch devices */
+body.touch-enabled .gait-selector {
+  display: grid;
+}
+
 body.touch-enabled .hud-row.bottom {
   justify-content: center;
 }
 
 body.touch-enabled .pace-panel {
   pointer-events: auto;
-  cursor: pointer;
-  min-width: 168px;
-  padding: 7px 12px;
-  gap: 5px;
+  min-width: 196px;
+  padding: 8px 11px;
+  gap: 6px;
 }
 
-.touch-stick-zone {
+/* Left Rein-Pad (Visual horizontal rein slider + gesture pad) */
+.rein-pad {
   pointer-events: auto;
   touch-action: none;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 5px;
-  padding: 6px;
+  gap: 6px;
 }
 
-.touch-stick-base {
-  position: relative;
-  width: 116px;
-  height: 116px;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(16, 23, 34, 0.34) 0%, rgba(10, 15, 23, 0.62) 100%);
+.rein-arc {
+  width: 146px;
+  height: 62px;
+  border-radius: 31px;
+  background: rgba(11, 16, 24, 0.56);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
   border: 1.5px solid rgba(226, 234, 242, 0.22);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.36), inset 0 0 18px rgba(255, 255, 255, 0.04);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.36), inset 0 1px 10px rgba(255, 255, 255, 0.04);
   display: flex;
   align-items: center;
-  justify-content: center;
-  transition: border-color 0.2s ease;
+  justify-content: space-between;
+  padding: 0 13px;
+  transition: border-color 0.18s ease, background 0.18s ease;
 }
 
-.touch-stick-base.active {
-  border-color: rgba(235, 160, 68, 0.62);
+.rein-arc.active {
+  border-color: rgba(235, 160, 68, 0.68);
+  background: rgba(16, 23, 34, 0.68);
 }
 
-.stick-hint {
-  position: absolute;
-  font-size: 0.56rem;
-  color: rgba(226, 234, 242, 0.32);
+.rein-arrow {
+  font-size: 0.62rem;
+  color: rgba(226, 234, 242, 0.38);
   pointer-events: none;
 }
 
-.stick-up { top: 8px; left: 50%; transform: translateX(-50%); }
-.stick-down { bottom: 8px; left: 50%; transform: translateX(-50%); }
-.stick-left { left: 9px; top: 50%; transform: translateY(-50%); }
-.stick-right { right: 9px; top: 50%; transform: translateY(-50%); }
+.rein-track {
+  position: relative;
+  flex: 1;
+  height: 6px;
+  margin: 0 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+}
 
-.touch-stick-knob {
-  width: 48px;
-  height: 48px;
+.rein-knob {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 34px;
+  height: 34px;
+  margin-left: -17px;
+  margin-top: -17px;
   border-radius: 50%;
-  background: radial-gradient(circle at 35% 32%, rgba(250, 214, 160, 0.45), rgba(225, 155, 65, 0.24));
-  border: 1.5px solid rgba(245, 200, 135, 0.68);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  background: radial-gradient(circle at 35% 32%, rgba(252, 220, 172, 0.65), rgba(225, 152, 58, 0.35));
+  border: 1.5px solid rgba(248, 208, 148, 0.82);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.48);
   transform: translate3d(0, 0, 0);
   will-change: transform;
 }
 
-.touch-zone-caption {
-  font-size: 0.62rem;
-  letter-spacing: 0.14em;
+.rein-caption {
+  font-size: 0.59rem;
+  letter-spacing: 0.11em;
   text-transform: uppercase;
-  color: rgba(218, 228, 238, 0.52);
-  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.75);
+  color: rgba(218, 228, 238, 0.58);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.8);
 }
 
+/* Right Thumb Ergonomic Action Arc */
 .touch-actions {
   pointer-events: auto;
   touch-action: none;
   display: flex;
   align-items: flex-end;
   gap: 12px;
-  padding-bottom: 10px;
 }
 
 .touch-action-btn {
@@ -470,58 +650,63 @@ body.touch-enabled .pace-panel {
   flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 1px;
   color: var(--hud-text);
-  background: rgba(12, 18, 27, 0.58);
+  background: rgba(12, 18, 27, 0.6);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
-  border: 1.5px solid rgba(226, 234, 242, 0.24);
-  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.36);
+  border: 1.5px solid rgba(226, 234, 242, 0.26);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.38);
   cursor: pointer;
-  transition: transform 0.1s ease, background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+  transition: transform 0.09s ease, background 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.touch-action-btn .btn-icon {
+  font-size: 1.05rem;
+  line-height: 1;
 }
 
 .touch-action-btn .btn-title {
-  font-size: 0.72rem;
+  font-size: 0.66rem;
   font-weight: 600;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
-}
-
-.touch-action-btn .btn-sub {
-  font-size: 0.55rem;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--hud-muted);
-  margin-top: 2px;
 }
 
 .sprint-btn {
   width: 68px;
   height: 68px;
-  border-color: rgba(235, 160, 68, 0.42);
+  border-color: rgba(235, 160, 68, 0.48);
 }
 
 .sprint-btn.pressed {
-  transform: scale(0.93);
-  background: rgba(235, 160, 68, 0.32);
+  transform: scale(0.92);
+  background: rgba(235, 160, 68, 0.34);
   border-color: var(--accent-sprint);
-  box-shadow: 0 0 20px rgba(255, 190, 92, 0.48);
+  box-shadow: 0 0 22px rgba(255, 190, 92, 0.55);
 }
 
 .jump-btn {
-  width: 82px;
-  height: 82px;
-  background: rgba(20, 30, 44, 0.64);
-  border-color: rgba(226, 238, 250, 0.38);
+  width: 84px;
+  height: 84px;
+  background: rgba(20, 31, 46, 0.68);
+  border-color: rgba(220, 236, 252, 0.44);
+}
+
+.jump-btn .btn-icon {
+  font-size: 1.25rem;
 }
 
 .jump-btn.pressed {
-  transform: scale(0.92);
-  background: rgba(158, 197, 230, 0.28);
-  border-color: #dcebf7;
+  transform: scale(0.91);
+  background: rgba(158, 197, 230, 0.32);
+  border-color: #e4f0fa;
+  box-shadow: 0 0 20px rgba(158, 197, 230, 0.45);
 }
 
-/* Sleek Title / Start Prompt Overlay */
+/* ==========================================================================
+   TITLE / START OVERLAY
+   ========================================================================== */
 #start-overlay {
   position: fixed;
   inset: 0;
@@ -547,11 +732,11 @@ body.touch-enabled .pace-panel {
   text-align: center;
   padding: clamp(22px, 4vw, 32px) clamp(20px, 5vw, 44px);
   border-radius: 16px;
-  background: rgba(9, 14, 21, 0.56);
+  background: rgba(9, 14, 21, 0.58);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(235, 240, 248, 0.15);
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+  border: 1px solid rgba(235, 240, 248, 0.16);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.52);
   max-width: 540px;
   width: 100%;
 }
@@ -585,8 +770,8 @@ body.touch-enabled .pace-panel {
   display: inline-block;
   padding: 11px 26px;
   border-radius: 999px;
-  background: rgba(235, 160, 68, 0.18);
-  border: 1px solid rgba(235, 160, 68, 0.58);
+  background: rgba(235, 160, 68, 0.2);
+  border: 1px solid rgba(235, 160, 68, 0.62);
   color: #fbe5c4;
   font-size: 0.76rem;
   letter-spacing: 0.2em;
@@ -595,83 +780,132 @@ body.touch-enabled .pace-panel {
 }
 
 .title-card:hover .start-cta {
-  background: rgba(235, 160, 68, 0.3);
+  background: rgba(235, 160, 68, 0.32);
   transform: translateY(-1px);
 }
 
 .title-keys {
   margin-top: 18px;
   font-size: 0.7rem;
-  color: rgba(210, 222, 234, 0.62);
+  color: rgba(210, 222, 234, 0.66);
   letter-spacing: 0.04em;
-  line-height: 1.5;
+  line-height: 1.55;
 }
 
-/* Compact Phone Portrait & Short Landscape Tuning */
-@media (max-width: 680px) {
+/* ==========================================================================
+   GALAXY S25 PORTRAIT (360px–430px wide, ~19.5:9 tall) & LANDSCAPE TUNING
+   ========================================================================== */
+@media (max-width: 720px) {
   #hud {
     padding:
       calc(12px + env(safe-area-inset-top, 0px))
-      calc(12px + env(safe-area-inset-right, 0px))
-      calc(14px + env(safe-area-inset-bottom, 0px))
-      calc(12px + env(safe-area-inset-left, 0px));
+      calc(14px + env(safe-area-inset-right, 0px))
+      calc(16px + env(safe-area-inset-bottom, 0px))
+      calc(14px + env(safe-area-inset-left, 0px));
   }
 
   .hud-pill {
-    padding: 7px 10px;
-    border-radius: 9px;
+    padding: 6px 10px;
+    border-radius: 10px;
   }
 
-  .dist-value { font-size: 1.02rem; }
-  .elev-readout { font-size: 0.68rem; padding-left: 8px; }
+  .dist-value { font-size: 0.98rem; }
+  .dist-unit { font-size: 0.66rem; }
+  .elev-readout { font-size: 0.66rem; padding-left: 8px; }
   .telemetry-block { gap: 8px; }
-  .time-pill, .audio-btn { font-size: 0.68rem; gap: 6px; min-height: 34px; }
+
+  .top-right-controls { gap: 6px; }
+  .time-pill, .audio-btn { font-size: 0.66rem; gap: 5px; min-height: 34px; padding: 5px 9px; }
+  .icon-btn { min-width: 34px; min-height: 34px; font-size: 0.88rem; padding: 5px 8px; }
   .controls-hint { display: none; }
 
-  /* On narrow portrait phones, move Pace & Stamina cleanly below top bar so bottom stays wide open for thumbs! */
+  /* Place Gait & Stamina pill neatly below top telemetry bar in Portrait so bottom thumb zone is spacious! */
   body.touch-enabled .hud-row.bottom {
     position: fixed;
-    top: calc(56px + env(safe-area-inset-top, 0px));
+    top: calc(54px + env(safe-area-inset-top, 0px));
     left: 50%;
     transform: translateX(-50%);
-    width: auto;
+    width: min(92vw, 310px);
   }
 
   body.touch-enabled .pace-panel {
-    min-width: 158px;
-    padding: 6px 11px;
+    width: 100%;
+    padding: 6px 10px;
+    gap: 5px;
   }
 
-  .touch-stick-base {
-    width: 104px;
-    height: 104px;
+  #biome-banner {
+    top: calc(18.5% + env(safe-area-inset-top, 0px));
   }
 
-  .touch-stick-knob {
-    width: 44px;
-    height: 44px;
+  #touch-coach {
+    margin-bottom: 118px;
+    font-size: 0.64rem;
+    padding: 6px 12px;
+  }
+
+  #touch-controls {
+    padding:
+      10px
+      calc(20px + env(safe-area-inset-right, 0px))
+      calc(20px + env(safe-area-inset-bottom, 0px))
+      calc(20px + env(safe-area-inset-left, 0px));
+  }
+
+  .rein-arc {
+    width: 136px;
+    height: 56px;
+  }
+
+  .rein-knob {
+    width: 30px;
+    height: 30px;
+    margin-left: -15px;
+    margin-top: -15px;
   }
 
   .sprint-btn { width: 62px; height: 62px; }
-  .jump-btn { width: 74px; height: 74px; }
+  .jump-btn { width: 78px; height: 78px; }
 }
 
 @media (max-height: 480px) and (orientation: landscape) {
   #hud {
     padding:
       calc(10px + env(safe-area-inset-top, 0px))
-      calc(16px + env(safe-area-inset-right, 0px))
-      calc(12px + env(safe-area-inset-bottom, 0px))
-      calc(16px + env(safe-area-inset-left, 0px));
+      calc(22px + env(safe-area-inset-right, 0px))
+      calc(14px + env(safe-area-inset-bottom, 0px))
+      calc(22px + env(safe-area-inset-left, 0px));
+  }
+
+  /* In 19.5:9 Landscape (e.g. Galaxy S25 832x384), keep Gait & Stamina pill centered at bottom between thumbs */
+  body.touch-enabled .hud-row.bottom {
+    position: static;
+    transform: none;
+    width: auto;
+  }
+
+  body.touch-enabled .pace-panel {
+    width: auto;
+    min-width: 186px;
+    padding: 6px 10px;
+    gap: 4px;
   }
 
   #biome-banner { top: 10%; }
-  .title-card { padding: 16px 24px; }
-  .title-desc { margin-bottom: 14px; }
-  .title-keys { margin-top: 12px; }
+  #touch-coach { margin-bottom: 10px; }
+  .title-card { padding: 14px 24px; }
+  .title-desc { margin-bottom: 12px; }
+  .title-keys { margin-top: 10px; }
 
-  .touch-stick-base { width: 98px; height: 98px; }
-  .touch-stick-knob { width: 42px; height: 42px; }
+  #touch-controls {
+    padding:
+      8px
+      calc(26px + env(safe-area-inset-right, 0px))
+      calc(14px + env(safe-area-inset-bottom, 0px))
+      calc(26px + env(safe-area-inset-left, 0px));
+  }
+
+  .rein-arc { width: 132px; height: 52px; }
   .sprint-btn { width: 58px; height: 58px; }
-  .jump-btn { width: 70px; height: 70px; }
+  .jump-btn { width: 72px; height: 72px; }
 }

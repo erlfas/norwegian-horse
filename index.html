@@ -18,6 +18,15 @@
     <div class="biome-rule"></div>
   </div>
 
+  <!-- Floating Dynamic Rein-Steering Indicator (tracks thumb anywhere on screen) -->
+  <div id="floating-rein" aria-hidden="true">
+    <div class="floating-rein-track">
+      <div class="floating-rein-center"></div>
+      <div class="floating-rein-fill" id="floating-rein-fill"></div>
+      <div class="floating-rein-thumb" id="floating-rein-thumb"></div>
+    </div>
+  </div>
+
   <div id="hud">
     <div class="hud-row top">
       <div class="hud-pill telemetry-block">
@@ -35,23 +44,45 @@
         </div>
         <button class="hud-pill audio-btn" id="btn-mute" type="button" title="Tap or press M to Mute / Unmute">
           <span class="audio-status-dot" id="hud-audio-dot"></span>
-          <span id="hud-audio-label">Sound On</span>
+          <span id="hud-audio-label">Sound</span>
+        </button>
+        <button class="hud-pill icon-btn" id="btn-fullscreen" type="button" title="Toggle Fullscreen" aria-label="Toggle Fullscreen">
+          ⛶
         </button>
       </div>
     </div>
 
+    <!-- Brief Mobile Gesture Coach Banner (auto-fades once player steers/jumps) -->
+    <div id="touch-coach">
+      <span><strong>⟷ Slide</strong> Steer Reins</span>
+      <span class="coach-sep">·</span>
+      <span><strong>↑ Flick Up</strong> or <strong>Jump</strong></span>
+      <span class="coach-sep">·</span>
+      <span><strong>⚡ Hold</strong> Sprint</span>
+    </div>
+
     <div class="hud-row bottom">
-      <div class="hud-pill pace-panel" id="hud-pace-panel" title="Tap on mobile to cycle pace">
+      <div class="hud-pill pace-panel" id="hud-pace-panel">
         <div class="pace-header">
           <span class="pace-label" id="hud-pace">Canter</span>
           <span class="speed-readout" id="hud-speed">0 km/h</span>
         </div>
-        <div class="pace-pips">
+
+        <!-- Desktop 4-pip bar -->
+        <div class="pace-pips" id="desktop-pace-pips">
           <div class="pace-pip" id="pip-1"></div>
           <div class="pace-pip" id="pip-2"></div>
           <div class="pace-pip" id="pip-3"></div>
           <div class="pace-pip" id="pip-4"></div>
         </div>
+
+        <!-- Touch 1-Tap Segmented Gait Selector -->
+        <div class="gait-selector" id="touch-gait-selector" role="group" aria-label="Select horse gait">
+          <button type="button" class="gait-seg" data-pace="1">Trot</button>
+          <button type="button" class="gait-seg active" data-pace="2">Canter</button>
+          <button type="button" class="gait-seg" data-pace="3">Gallop</button>
+        </div>
+
         <div class="stamina-wrap">
           <div class="stamina-meta">
             <span>Stamina</span>
@@ -70,25 +101,28 @@
     </div>
   </div>
 
-  <!-- Mobile / Tablet Multi-Touch Controls (auto-shown on touch devices) -->
+  <!-- Smartphone / Galaxy S25 Ergonomic Touch Deck -->
   <div id="touch-controls" aria-label="Touch game controls">
-    <div class="touch-stick-zone" id="touch-stick-zone">
-      <div class="touch-stick-base" id="touch-stick-base">
-        <span class="stick-hint stick-up">▲</span>
-        <span class="stick-hint stick-down">▼</span>
-        <span class="stick-hint stick-left">◀</span>
-        <span class="stick-hint stick-right">▶</span>
-        <div class="touch-stick-knob" id="touch-stick-knob"></div>
+    <!-- Left Rein-Pad (also works anywhere on screen!) -->
+    <div class="rein-pad" id="touch-rein-pad">
+      <div class="rein-arc" id="touch-rein-arc">
+        <span class="rein-arrow left">◀</span>
+        <div class="rein-track">
+          <div class="rein-knob" id="touch-rein-knob"></div>
+        </div>
+        <span class="rein-arrow right">▶</span>
       </div>
-      <div class="touch-zone-caption">Steer · Pace</div>
+      <div class="rein-caption">Slide Reins · Flick ↑ Jump</div>
     </div>
 
+    <!-- Right Thumb Action Arc (Sprint Hold + Primary Jump) -->
     <div class="touch-actions">
       <button class="touch-action-btn sprint-btn" id="btn-touch-sprint" type="button" aria-label="Hold to Sprint">
+        <span class="btn-icon">⚡</span>
         <span class="btn-title">Sprint</span>
-        <span class="btn-sub">Hold</span>
       </button>
       <button class="touch-action-btn jump-btn" id="btn-touch-jump" type="button" aria-label="Jump">
+        <span class="btn-icon">⤴</span>
         <span class="btn-title">Jump</span>
       </button>
     </div>

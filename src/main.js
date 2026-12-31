@@ -24,22 +24,35 @@ import { HorseAndRiderRig } from './entities/HorseAndRiderRig.js';
 import { NordicAtmosphere } from './atmosphere/NordicAtmosphere.js';
 import { NordicAudioEngine } from './audio/NordicAudioEngine.js';
 
-// Detect mobile / tablet touch hardware for GPU & UX adaptation
+// Detect touch / smartphone hardware (e.g. Samsung Galaxy S25, iPhone, Android tablets)
 const isTouchCapable =
   (typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(pointer: coarse)').matches) ||
   (typeof window !== 'undefined' && 'ontouchstart' in window) ||
   (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0);
 
-const isMobileViewport = () => window.innerWidth <= 920 || window.innerHeight <= 540;
-const isMobileDevice = isTouchCapable && (isMobileViewport() || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || ''));
+const isMobileViewport = () => window.innerWidth <= 940 || window.innerHeight <= 540;
+const isMobileDevice =
+  isTouchCapable && (isMobileViewport() || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || ''));
 
 const getViewportSize = () => ({
   width: Math.max(1, Math.floor(window.visualViewport ? window.visualViewport.width : window.innerWidth)),
   height: Math.max(1, Math.floor(window.visualViewport ? window.visualViewport.height : window.innerHeight))
 });
 
+// Crisp AMOLED pixel ratio cap (1.75 gives sharp detail on Galaxy S25 3x OLED at locked 60+ FPS)
 const initialVp = getViewportSize();
-const maxPixelRatio = isMobileDevice ? 1.5 : 2.0;
+const maxPixelRatio = isMobileDevice ? 1.75 : 2.0;
+
+// Tactile Haptic Feedback (supported natively on Android Chrome / Samsung Galaxy S25)
+function hapticPulse(pattern) {
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate(pattern);
+    }
+  } catch {
+    // Ignore on unsupported platforms
+  }
+}
 
 const container = document.getElementById('game-canvas-container');
 const renderer = new THREE.WebGLRenderer({
@@ -63,7 +76,6 @@ const hdrTarget = new THREE.WebGLRenderTarget(
   Math.floor(initialVp.height * renderer.getPixelRatio()),
   {
     type: THREE.HalfFloatType,
-    // Avoid multisampled RGBA16F tile-memory overhead/quirks on mobile GPUs
     samples: isMobileDevice ? 0 : 4
   }
 );
@@ -121,6 +133,7 @@ const ui = {
   celestialDot: document.getElementById('hud-celestial-dot'),
   btnTime: document.getElementById('btn-time'),
   btnMute: document.getElementById('btn-mute'),
+  btnFullscreen: document.getElementById('btn-fullscreen'),
   audioDot: document.getElementById('hud-audio-dot'),
   audioLabel: document.getElementById('hud-audio-label'),
   pacePanel: document.getElementById('hud-pace-panel'),
@@ -132,18 +145,31 @@ const ui = {
     document.getElementById('pip-3'),
     document.getElementById('pip-4')
   ],
+  gaitButtons: Array.from(document.querySelectorAll('.gait-seg')),
   staminaPct: document.getElementById('hud-stamina-pct'),
   staminaBar: document.getElementById('hud-stamina-bar'),
   biomeBanner: document.getElementById('biome-banner'),
   biomeKicker: document.getElementById('biome-kicker'),
   biomeTitle: document.getElementById('biome-title'),
   controlsHint: document.getElementById('hud-controls-hint'),
-  stickZone: document.getElementById('touch-stick-zone'),
-  stickBase: document.getElementById('touch-stick-base'),
-  stickKnob: document.getElementById('touch-stick-knob'),
+  touchCoach: document.getElementById('touch-coach'),
+  reinPad: document.getElementById('touch-rein-pad'),
+  reinArc: document.getElementById('touch-rein-arc'),
+  reinKnob: document.getElementById('touch-rein-knob'),
+  floatingRein: document.getElementById('floating-rein'),
+  floatingReinFill: document.getElementById('floating-rein-fill'),
+  floatingReinThumb: document.getElementById('floating-rein-thumb'),
   btnSprint: document.getElementById('btn-touch-sprint'),
   btnJump: document.getElementById('btn-touch-jump')
 };
+
+// Enable Fullscreen toggle button when supported by browser (e.g. Samsung Galaxy S25 Chrome / Samsung Internet)
+const canFullscreen = Boolean(
+  document.fullscreenEnabled || document.webkitFullscreenEnabled
+);
+if (canFullscreen) {
+  document.body.classList.add('fullscreen-supported');
+}
 
 let touchModeActive = false;
 function activateTouchMode() {
@@ -153,7 +179,7 @@ function activateTouchMode() {
   if (ui.startCtaText) ui.startCtaText.textContent = 'Tap Anywhere to Ride';
   if (ui.startKeysText) {
     ui.startKeysText.textContent =
-      'Left Thumb: Steer & Pace  ·  Right Buttons: Jump & Sprint  ·  Top Bar: Time & Sound';
+      'Slide Thumb Anywhere to Steer Reins  ·  Flick Up or Tap Jump  ·  Hold Sprint or Tap Gait';
   }
 }
 
@@ -167,9 +193,9 @@ const audio = new NordicAudioEngine(({ muted, state }) => {
   if (muted) {
     ui.audioLabel.textContent = 'Muted';
   } else if (state === 'loading') {
-    ui.audioLabel.textContent = 'Loading...';
+    ui.audioLabel.textContent = 'Loading';
   } else {
-    ui.audioLabel.textContent = 'Sound On';
+    ui.audioLabel.textContent = 'Sound';
   }
 });
 
@@ -181,7 +207,7 @@ const player = {
   z: 0,
   heading: 0,
   turnRate: 0,
-  paceIndex: 2,
+  paceIndex: 2, // Brisk Canter by default
   speed: 0,
   stamina: 1.0,
   staminaExhausted: false,
@@ -215,16 +241,25 @@ const keys = {
   timeHeld: false
 };
 
-// Virtual Thumbstick Analog State
-const stickState = {
+// "Reins & Spur" Smartphone Touch State
+// Features Dynamic Chasing-Anchor steering, mid-steer Flick-Up Jump, Flick-Down Slow, and Double-Tap-Hold Sprint!
+const reinState = {
   active: false,
   pointerId: null,
-  originX: 0,
-  originY: 0,
-  maxRadius: 40,
-  steer: 0,     // +1 = left, -1 = right
-  normY: 0,     // +1 = push up (faster), -1 = pull down (slower)
-  paceTimer: 0
+  fromPad: false,
+  anchorX: 0,
+  anchorY: 0,
+  maxRadius: 54,     // ~13.5mm comfortable thumb glide on Galaxy S25 screen
+  steer: 0,          // +1 = turn left, -1 = turn right
+  oneHandSprint: false,
+  samples: [],       // Rolling 120ms touch trajectory for crisp upward/downward flick detection
+  flickCooldown: 0,
+  lastTapTime: 0,
+  lastTapX: 0,
+  lastTapY: 0,
+  hasSteered: false,
+  hasJumped: false,
+  coachDismissed: false
 };
 
 const sprintPointers = new Set();
@@ -232,6 +267,27 @@ let paceHoldTimer = 0;
 let timePressStart = 0;
 let timePointerId = null;
 let biomeBannerTimeout = null;
+let coachAutoTimer = null;
+
+function dismissTouchCoach() {
+  if (reinState.coachDismissed) return;
+  reinState.coachDismissed = true;
+  if (ui.touchCoach) ui.touchCoach.classList.add('dismissed');
+}
+
+function checkCoachProgress() {
+  if (reinState.hasSteered && reinState.hasJumped && !reinState.coachDismissed) {
+    setTimeout(dismissTouchCoach, 1600);
+  }
+}
+
+function setPaceIndex(newIdx, withHaptic = false) {
+  const clamped = clamp(newIdx, 0, PACES.length - 1);
+  if (clamped !== player.paceIndex) {
+    player.paceIndex = clamped;
+    if (withHaptic) hapticPulse(10);
+  }
+}
 
 function showBiomeAnnouncement(biomeId) {
   const b = BIOMES[biomeId];
@@ -248,17 +304,21 @@ function showBiomeAnnouncement(biomeId) {
 function beginRide() {
   if (!player.started) {
     player.started = true;
+    document.body.classList.add('ride-active');
     ui.overlay.classList.add('hidden');
     showBiomeAnnouncement(0);
     player.currentBiomeId = 0;
     setTimeout(() => {
       if (ui.controlsHint) ui.controlsHint.style.opacity = '0.42';
     }, 9000);
+    if (!coachAutoTimer) {
+      coachAutoTimer = setTimeout(dismissTouchCoach, 11000);
+    }
   }
   audio.unlock();
 }
 
-// Start Overlay supports instant pointerdown / touchstart as well as click
+// Start Overlay
 ui.overlay.addEventListener('pointerdown', (e) => {
   if (e.pointerType === 'touch') activateTouchMode();
   e.preventDefault();
@@ -273,9 +333,29 @@ ui.btnMute.addEventListener('pointerdown', (e) => {
   e.stopPropagation();
   audio.unlock();
   audio.toggleMute();
+  hapticPulse(8);
 });
 
-// Time Pill: Tap to advance phase, or Hold (desktop or mobile!) to continuously fast-forward sky
+// Fullscreen Button (hides mobile browser chrome on Galaxy S25 / Android!)
+if (ui.btnFullscreen) {
+  ui.btnFullscreen.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'touch') activateTouchMode();
+    e.preventDefault();
+    e.stopPropagation();
+    const docEl = document.documentElement;
+    const isFs = document.fullscreenElement || document.webkitFullscreenElement;
+    if (!isFs) {
+      if (docEl.requestFullscreen) docEl.requestFullscreen().catch(() => {});
+      else if (docEl.webkitRequestFullscreen) docEl.webkitRequestFullscreen();
+    } else {
+      if (document.exitFullscreen) document.exitFullscreen().catch(() => {});
+      else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+    }
+    hapticPulse(8);
+  });
+}
+
+// Time Pill: Tap to advance phase, or Press-and-Hold to fast-forward sky continuously
 ui.btnTime.addEventListener('pointerdown', (e) => {
   if (e.pointerType === 'touch') activateTouchMode();
   e.preventDefault();
@@ -284,6 +364,7 @@ ui.btnTime.addEventListener('pointerdown', (e) => {
   timePointerId = e.pointerId;
   timePressStart = performance.now();
   keys.timeHeld = true;
+  hapticPulse(8);
   if (ui.btnTime.setPointerCapture) {
     try { ui.btnTime.setPointerCapture(e.pointerId); } catch {}
   }
@@ -301,15 +382,19 @@ ui.btnTime.addEventListener('pointerup', releaseTimePill);
 ui.btnTime.addEventListener('pointercancel', releaseTimePill);
 ui.btnTime.addEventListener('lostpointercapture', releaseTimePill);
 
-// Tapping the Pace Panel on touch devices cycles Trot -> Canter -> Full Gallop
-ui.pacePanel.addEventListener('pointerdown', (e) => {
-  if (!touchModeActive && e.pointerType !== 'touch') return;
-  activateTouchMode();
-  e.preventDefault();
-  e.stopPropagation();
-  beginRide();
-  player.paceIndex = player.paceIndex >= 3 ? 1 : Math.max(1, player.paceIndex + 1);
-});
+// 1-Tap Segmented Gait Selector Buttons (Trot | Canter | Gallop)
+for (const btn of ui.gaitButtons) {
+  btn.addEventListener('pointerdown', (e) => {
+    activateTouchMode();
+    e.preventDefault();
+    e.stopPropagation();
+    beginRide();
+    const targetPace = Number(btn.dataset.pace);
+    if (!Number.isNaN(targetPace)) {
+      setPaceIndex(targetPace, true);
+    }
+  });
+}
 
 function triggerJump() {
   if (!player.started) beginRide();
@@ -320,120 +405,191 @@ function triggerJump() {
     player.stamina = Math.max(0, player.stamina - 0.08);
     camState.dipVel += 1.6;
     audio.playOneShot('jump_exertion', 0.72, 0.96 + Math.random() * 0.08);
+    hapticPulse(14);
+    reinState.hasJumped = true;
+    checkCoachProgress();
   }
 }
 
 // ============================================================================
-// MOBILE MULTI-TOUCH THUMBSTICK & ACTION BUTTON HANDLERS
+// "REINS & SPUR" TOUCH ENGINE (OPTIMIZED FOR SAMSUNG GALAXY S25)
 // ============================================================================
-function updateStickFromPoint(clientX, clientY) {
-  const dx = clientX - stickState.originX;
-  const dy = clientY - stickState.originY;
-  const dist = Math.hypot(dx, dy);
-  const maxR = stickState.maxRadius;
-  const clampedDist = Math.min(dist, maxR);
-  const angle = Math.atan2(dy, dx);
-
-  const kx = Math.cos(angle) * clampedDist;
-  const ky = Math.sin(angle) * clampedDist;
-
-  if (ui.stickKnob) {
-    ui.stickKnob.style.transform = `translate3d(${kx.toFixed(1)}px, ${ky.toFixed(1)}px, 0)`;
+function syncReinVisuals(normX) {
+  // normX in [-1 (left) .. +1 (right)]
+  if (ui.reinKnob) {
+    const padPx = normX * 38;
+    ui.reinKnob.style.transform = `translate3d(${padPx.toFixed(1)}px, 0, 0)`;
   }
 
-  const rawX = kx / maxR; // -1 left .. +1 right
-  const rawY = -ky / maxR; // +1 up .. -1 down
-  const deadzone = 0.08;
-
-  // Sign convention: +steer turns LEFT, -steer turns RIGHT
-  stickState.steer = Math.abs(rawX) < deadzone
-    ? 0
-    : -Math.sign(rawX) * ((Math.abs(rawX) - deadzone) / (1 - deadzone));
-  stickState.normY = Math.abs(rawY) < 0.25 ? 0 : rawY;
+  if (!reinState.fromPad && reinState.active && ui.floatingRein) {
+    const dispY = Math.max(85, reinState.anchorY);
+    ui.floatingRein.style.transform = `translate3d(${reinState.anchorX.toFixed(1)}px, ${dispY.toFixed(1)}px, 0) scale(1)`;
+    const thumbPx = normX * 52;
+    if (ui.floatingReinThumb) {
+      ui.floatingReinThumb.style.transform = `translate3d(${thumbPx.toFixed(1)}px, 0, 0)`;
+    }
+    if (ui.floatingReinFill) {
+      if (normX >= 0) {
+        ui.floatingReinFill.style.left = '50%';
+        ui.floatingReinFill.style.width = `${(normX * 48).toFixed(1)}%`;
+      } else {
+        const w = Math.abs(normX) * 48;
+        ui.floatingReinFill.style.left = `${(50 - w).toFixed(1)}%`;
+        ui.floatingReinFill.style.width = `${w.toFixed(1)}%`;
+      }
+    }
+  }
 }
 
-function startStickGesture(e, anchorToBase = true) {
-  if (stickState.active) return;
+function beginReinTouch(e, fromPad) {
+  if (reinState.active) return;
   activateTouchMode();
   beginRide();
 
-  stickState.active = true;
-  stickState.pointerId = e.pointerId;
+  const now = performance.now();
+  // Detect One-Handed Double-Tap & Hold anywhere on trail to trigger Sprint Burst while steering!
+  const dtTap = now - reinState.lastTapTime;
+  const distTap = Math.hypot(e.clientX - reinState.lastTapX, e.clientY - reinState.lastTapY);
+  reinState.oneHandSprint = !fromPad && dtTap < 300 && distTap < 54;
+  if (reinState.oneHandSprint) {
+    hapticPulse(12);
+  }
+  reinState.lastTapTime = now;
+  reinState.lastTapX = e.clientX;
+  reinState.lastTapY = e.clientY;
 
-  if (anchorToBase && ui.stickBase) {
-    const rect = ui.stickBase.getBoundingClientRect();
-    stickState.originX = rect.left + rect.width * 0.5;
-    stickState.originY = rect.top + rect.height * 0.5;
-    stickState.maxRadius = Math.max(32, rect.width * 0.36);
+  reinState.active = true;
+  reinState.pointerId = e.pointerId;
+  reinState.fromPad = fromPad;
+
+  if (fromPad && ui.reinArc) {
+    const rect = ui.reinArc.getBoundingClientRect();
+    reinState.anchorX = rect.left + rect.width * 0.5;
+    reinState.anchorY = rect.top + rect.height * 0.5;
+    reinState.maxRadius = Math.max(38, rect.width * 0.34);
   } else {
-    stickState.originX = e.clientX;
-    stickState.originY = e.clientY;
-    stickState.maxRadius = 42;
+    reinState.anchorX = e.clientX;
+    reinState.anchorY = e.clientY;
+    reinState.maxRadius = Math.min(62, Math.max(44, window.innerWidth * 0.135));
   }
 
-  stickState.paceTimer = 0;
-  if (ui.stickBase) ui.stickBase.classList.add('active');
-  updateStickFromPoint(e.clientX, e.clientY);
+  reinState.samples = [{ x: e.clientX, y: e.clientY, t: now }];
+  if (ui.reinArc) ui.reinArc.classList.add('active');
+  if (!fromPad && ui.floatingRein) {
+    ui.floatingRein.classList.add('visible');
+  }
+
+  updateReinTouch(e.clientX, e.clientY, now);
 }
 
-function endStickGesture(pointerId) {
-  if (!stickState.active || (pointerId !== undefined && pointerId !== stickState.pointerId)) return;
-  stickState.active = false;
-  stickState.pointerId = null;
-  stickState.steer = 0;
-  stickState.normY = 0;
-  stickState.paceTimer = 0;
-  if (ui.stickKnob) ui.stickKnob.style.transform = 'translate3d(0, 0, 0)';
-  if (ui.stickBase) ui.stickBase.classList.remove('active');
+function updateReinTouch(clientX, clientY, now = performance.now()) {
+  // 1. Dynamic Chasing Anchor on horizontal axis:
+  // If thumb slides past maxRadius, anchor glides behind thumb so reversing turn direction is instantaneous!
+  let dx = clientX - reinState.anchorX;
+  const maxR = reinState.maxRadius;
+  if (!reinState.fromPad && Math.abs(dx) > maxR) {
+    reinState.anchorX = clientX - Math.sign(dx) * maxR;
+    dx = clientX - reinState.anchorX;
+  }
+
+  const normX = clamp(dx / maxR, -1, 1);
+  const deadzone = 0.055;
+  const shaped = Math.abs(normX) < deadzone
+    ? 0
+    : Math.sign(normX) * ((Math.abs(normX) - deadzone) / (1 - deadzone));
+
+  // Sign convention: +steer turns LEFT, -steer turns RIGHT
+  reinState.steer = -shaped;
+  if (Math.abs(shaped) > 0.2) {
+    reinState.hasSteered = true;
+    checkCoachProgress();
+  }
+
+  syncReinVisuals(normX);
+
+  // 2. Rolling 115ms Vertical Flick Detector (Mid-Steer Swipe-Up = JUMP, Swipe-Down = SLOW PACE)
+  reinState.samples.push({ x: clientX, y: clientY, t: now });
+  while (reinState.samples.length > 1 && now - reinState.samples[0].t > 125) {
+    reinState.samples.shift();
+  }
+
+  if (now >= reinState.flickCooldown && reinState.samples.length >= 2) {
+    const oldest = reinState.samples[0];
+    const fDx = clientX - oldest.x;
+    const fDy = clientY - oldest.y;
+
+    // Crisp Upward Flick -> Jump immediately without interrupting horizontal steering!
+    if (fDy < -27 && Math.abs(fDy) > Math.abs(fDx) * 1.15) {
+      triggerJump();
+      reinState.flickCooldown = now + 400;
+      reinState.anchorY = clientY;
+      reinState.samples = [{ x: clientX, y: clientY, t: now }];
+    } else if (fDy > 36 && Math.abs(fDy) > Math.abs(fDx) * 1.35) {
+      // Crisp Downward Pull on Reins -> Step pace down smoothly
+      setPaceIndex(Math.max(1, player.paceIndex - 1), true);
+      reinState.flickCooldown = now + 450;
+      reinState.anchorY = clientY;
+      reinState.samples = [{ x: clientX, y: clientY, t: now }];
+    }
+  }
 }
 
-ui.stickZone.addEventListener('pointerdown', (e) => {
+function endReinTouch(pointerId) {
+  if (!reinState.active || (pointerId !== undefined && pointerId !== reinState.pointerId)) return;
+  reinState.active = false;
+  reinState.pointerId = null;
+  reinState.steer = 0;
+  reinState.oneHandSprint = false;
+  reinState.samples.length = 0;
+
+  if (ui.reinKnob) ui.reinKnob.style.transform = 'translate3d(0, 0, 0)';
+  if (ui.reinArc) ui.reinArc.classList.remove('active');
+  if (ui.floatingRein) ui.floatingRein.classList.remove('visible');
+}
+
+// Left Rein-Pad Listeners
+ui.reinPad.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   e.stopPropagation();
-  if (ui.stickZone.setPointerCapture) {
-    try { ui.stickZone.setPointerCapture(e.pointerId); } catch {}
+  if (ui.reinPad.setPointerCapture) {
+    try { ui.reinPad.setPointerCapture(e.pointerId); } catch {}
   }
-  startStickGesture(e, true);
+  beginReinTouch(e, true);
 });
 
-ui.stickZone.addEventListener('pointermove', (e) => {
-  if (!stickState.active || e.pointerId !== stickState.pointerId) return;
-  e.preventDefault();
-  updateStickFromPoint(e.clientX, e.clientY);
-});
-
-ui.stickZone.addEventListener('pointerup', (e) => endStickGesture(e.pointerId));
-ui.stickZone.addEventListener('pointercancel', (e) => endStickGesture(e.pointerId));
-ui.stickZone.addEventListener('lostpointercapture', (e) => endStickGesture(e.pointerId));
-
-// Forgiving left-half canvas touch fallback (if left thumb lands slightly outside the stick ring!)
-container.addEventListener('pointerdown', (e) => {
-  if (e.pointerType !== 'touch') return;
-  activateTouchMode();
-  if (!player.started) {
-    beginRide();
-    return;
-  }
-  if (!stickState.active && e.clientX < window.innerWidth * 0.52 && e.clientY > window.innerHeight * 0.25) {
+ui.reinPad.addEventListener('pointermove', (e) => {
+  if (reinState.active && e.pointerId === reinState.pointerId) {
     e.preventDefault();
-    if (container.setPointerCapture) {
-      try { container.setPointerCapture(e.pointerId); } catch {}
-    }
-    startStickGesture(e, false);
+    updateReinTouch(e.clientX, e.clientY);
   }
+});
+
+ui.reinPad.addEventListener('pointerup', (e) => endReinTouch(e.pointerId));
+ui.reinPad.addEventListener('pointercancel', (e) => endReinTouch(e.pointerId));
+ui.reinPad.addEventListener('lostpointercapture', (e) => endReinTouch(e.pointerId));
+
+// Anywhere-Screen Rein Drag & Swipe-Jump on the 3D Canvas (ideal for One-Handed Galaxy S25 Portrait!)
+container.addEventListener('pointerdown', (e) => {
+  if (e.pointerType !== 'touch' && !touchModeActive) return;
+  e.preventDefault();
+  if (container.setPointerCapture) {
+    try { container.setPointerCapture(e.pointerId); } catch {}
+  }
+  beginReinTouch(e, false);
 });
 
 container.addEventListener('pointermove', (e) => {
-  if (stickState.active && e.pointerId === stickState.pointerId) {
+  if (reinState.active && e.pointerId === reinState.pointerId) {
     e.preventDefault();
-    updateStickFromPoint(e.clientX, e.clientY);
+    updateReinTouch(e.clientX, e.clientY);
   }
 });
 
-container.addEventListener('pointerup', (e) => endStickGesture(e.pointerId));
-container.addEventListener('pointercancel', (e) => endStickGesture(e.pointerId));
+container.addEventListener('pointerup', (e) => endReinTouch(e.pointerId));
+container.addEventListener('pointercancel', (e) => endReinTouch(e.pointerId));
+container.addEventListener('lostpointercapture', (e) => endReinTouch(e.pointerId));
 
-// Right Thumb Jump Button
+// Right Thumb Primary Jump Button
 ui.btnJump.addEventListener('pointerdown', (e) => {
   activateTouchMode();
   e.preventDefault();
@@ -459,6 +615,7 @@ ui.btnSprint.addEventListener('pointerdown', (e) => {
   sprintPointers.add(e.pointerId);
   keys.touchSprint = true;
   ui.btnSprint.classList.add('pressed');
+  hapticPulse(10);
   if (ui.btnSprint.setPointerCapture) {
     try { ui.btnSprint.setPointerCapture(e.pointerId); } catch {}
   }
@@ -474,13 +631,12 @@ ui.btnSprint.addEventListener('pointerup', releaseSprintBtn);
 ui.btnSprint.addEventListener('pointercancel', releaseSprintBtn);
 ui.btnSprint.addEventListener('lostpointercapture', releaseSprintBtn);
 
-// Prevent accidental iOS Safari pinch-zoom gesture interference
+// Block accidental browser zoom / context-menu popups during intense multi-touch play
 window.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
 window.addEventListener('contextmenu', (e) => {
   if (touchModeActive) e.preventDefault();
 });
 
-// Clear held inputs cleanly if window loses focus or mobile app switches
 function resetAllHeldInputs() {
   keys.left = false;
   keys.right = false;
@@ -492,7 +648,7 @@ function resetAllHeldInputs() {
   sprintPointers.clear();
   ui.btnSprint.classList.remove('pressed');
   ui.btnJump.classList.remove('pressed');
-  endStickGesture(stickState.pointerId);
+  endReinTouch(reinState.pointerId);
 }
 window.addEventListener('blur', resetAllHeldInputs);
 document.addEventListener('visibilitychange', () => {
@@ -517,7 +673,7 @@ window.addEventListener('keydown', (e) => {
 
   if (code === 'KeyW' || code === 'ArrowUp') {
     if (!keys.up) {
-      player.paceIndex = Math.min(PACES.length - 1, player.paceIndex + 1);
+      setPaceIndex(player.paceIndex + 1);
       paceHoldTimer = 0.36;
     }
     keys.up = true;
@@ -525,7 +681,7 @@ window.addEventListener('keydown', (e) => {
 
   if (code === 'KeyS' || code === 'ArrowDown') {
     if (!keys.down) {
-      player.paceIndex = Math.max(0, player.paceIndex - 1);
+      setPaceIndex(player.paceIndex - 1);
       paceHoldTimer = 0.36;
     }
     keys.down = true;
@@ -608,6 +764,7 @@ function triggerStumble(kind) {
 
   audio.playOneShot('stumble_impact', 0.82, 0.95 + Math.random() * 0.1);
   audio.playOneShot('horse_snort', 0.68, 1.06);
+  hapticPulse([32, 28, 42]);
 }
 
 function evaluateObstacleCollisions(dt, groundY) {
@@ -674,32 +831,16 @@ function animate(nowMs) {
   sharedUniforms.uTime.value = elapsed;
 
   if (player.started) {
-    // Keyboard W/S hold stepping
     if (keys.up || keys.down) {
       paceHoldTimer -= dt;
       if (paceHoldTimer <= 0) {
-        if (keys.up) player.paceIndex = Math.min(PACES.length - 1, player.paceIndex + 1);
-        if (keys.down) player.paceIndex = Math.max(0, player.paceIndex - 1);
+        if (keys.up) setPaceIndex(player.paceIndex + 1);
+        if (keys.down) setPaceIndex(player.paceIndex - 1);
         paceHoldTimer = 0.28;
       }
     }
 
-    // Mobile virtual thumbstick vertical push/pull pace shifting
-    if (stickState.active && Math.abs(stickState.normY) > 0.52) {
-      stickState.paceTimer -= dt;
-      if (stickState.paceTimer <= 0) {
-        if (stickState.normY > 0.52) {
-          player.paceIndex = Math.min(PACES.length - 1, player.paceIndex + 1);
-        } else if (stickState.normY < -0.52) {
-          player.paceIndex = Math.max(0, player.paceIndex - 1);
-        }
-        stickState.paceTimer = 0.42;
-      }
-    } else {
-      stickState.paceTimer = 0;
-    }
-
-    const sprintActiveInput = keys.keySprint || keys.touchSprint;
+    const sprintActiveInput = keys.keySprint || keys.touchSprint || reinState.oneHandSprint;
     const wantsSprint = sprintActiveInput && player.paceIndex >= 1 && !player.staminaExhausted;
     if (wantsSprint && player.stamina > 0.01) {
       player.isSprinting = true;
@@ -708,6 +849,7 @@ function animate(nowMs) {
         player.staminaExhausted = true;
         player.isSprinting = false;
         audio.playOneShot('horse_snort', 0.65, 0.92);
+        hapticPulse(20);
       }
     } else {
       player.isSprinting = false;
@@ -725,10 +867,10 @@ function animate(nowMs) {
     const accelRate = desiredSpeed > player.speed ? (player.isSprinting ? 4.8 : 3.2) : 4.6;
     player.speed = lerp(player.speed, desiredSpeed, Math.min(1, dt * accelRate));
 
-    // Combine keyboard steering with smooth proportional mobile thumbstick steering
+    // Combine keyboard steering with smooth proportional Rein-Drag steering
     const keySteer = (keys.left ? 1 : 0) - (keys.right ? 1 : 0);
-    const steerInput = clamp(keySteer + stickState.steer, -1, 1);
-    const maxTurn = lerp(1.85, 1.18, clamp(player.speed / MAX_SPRINT_SPEED, 0, 1));
+    const steerInput = clamp(keySteer + reinState.steer, -1, 1);
+    const maxTurn = lerp(1.9, 1.24, clamp(player.speed / MAX_SPRINT_SPEED, 0, 1));
     let targetTurnRate = steerInput * maxTurn;
 
     const tInfoCur = getTerrainInfo(player.x, player.z);
@@ -737,7 +879,7 @@ function animate(nowMs) {
       let diff = trailYaw - player.heading;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
-      targetTurnRate += clamp(diff * 0.85, -0.45, 0.45);
+      targetTurnRate += clamp(diff * 0.92, -0.52, 0.52);
     }
 
     const edgeLimit = WORLD_CONFIG.CHUNK_WIDTH * 0.41;
@@ -746,7 +888,7 @@ function animate(nowMs) {
       targetTurnRate += pullSign * 1.4;
     }
 
-    player.turnRate = lerp(player.turnRate, targetTurnRate, Math.min(1, dt * 7.5));
+    player.turnRate = lerp(player.turnRate, targetTurnRate, Math.min(1, dt * 8.2));
     player.heading += player.turnRate * dt;
 
     const stepDist = player.speed * dt;
@@ -779,6 +921,7 @@ function animate(nowMs) {
 
       camState.dipVel -= clamp(impactSpeed * 0.52, 2.2, 5.2);
       camState.shakeTrauma = Math.min(1.0, camState.shakeTrauma + 0.38);
+      hapticPulse(24);
 
       const surf = classifySurfaceAt(player.x, player.z, tInfo);
       audio.playOneShot('land_thud', clamp(impactSpeed * 0.11, 0.55, 0.95), 0.95 + Math.random() * 0.1);
@@ -855,15 +998,15 @@ function animate(nowMs) {
   const rightX = Math.cos(player.heading);
   const rightZ = -Math.sin(player.heading);
 
-  // Portrait-aspect framing adaptation so narrow vertical phones preserve wide trail visibility
-  const portraitFactor = clamp((1.05 - camera.aspect) / 0.55, 0, 1);
-  const portraitDistBoost = portraitFactor * 0.95;
-  const portraitFovBoost = portraitFactor * 14.5;
+  // Galaxy S25 19.5:9 Portrait camera framing boost (aspect ~ 0.46)
+  const portraitFactor = clamp((1.05 - camera.aspect) / 0.58, 0, 1);
+  const portraitDistBoost = portraitFactor * 1.05;
+  const portraitFovBoost = portraitFactor * 15.5;
 
   const followDist =
     (player.started ? lerp(5.1, 6.25, speedNorm) + (player.isSprinting ? 0.45 : 0) : 4.7) +
     portraitDistBoost;
-  const followHeight = (player.started ? lerp(2.55, 2.85, speedNorm) : 2.35) + portraitFactor * 0.25;
+  const followHeight = (player.started ? lerp(2.55, 2.85, speedNorm) : 2.35) + portraitFactor * 0.28;
   const lateralSwing = player.started
     ? clamp(player.turnRate * 0.85, -1.25, 1.25) * (1.0 - portraitFactor * 0.35)
     : 1.15 * (1.0 - portraitFactor * 0.45);
@@ -906,7 +1049,7 @@ function animate(nowMs) {
   const baseTargetFov = player.isSprinting
     ? 81.5
     : lerp(59.0, 71.5, clamp(player.speed / 20.5, 0, 1));
-  const targetFov = clamp(baseTargetFov + portraitFovBoost, 58.0, 95.0);
+  const targetFov = clamp(baseTargetFov + portraitFovBoost, 58.0, 96.0);
   if (Math.abs(camera.fov - targetFov) > 0.02) {
     camera.fov = lerp(camera.fov, targetFov, Math.min(1, dt * 6.2));
     camera.updateProjectionMatrix();
@@ -950,6 +1093,11 @@ function animate(nowMs) {
     const active = i < player.paceIndex || (i === 3 && player.isSprinting);
     pip.classList.toggle('active', active && !player.isSprinting);
     pip.classList.toggle('sprint-active', player.isSprinting && i <= 3);
+  }
+
+  for (const btn of ui.gaitButtons) {
+    const bPace = Number(btn.dataset.pace);
+    btn.classList.toggle('active', bPace === player.paceIndex);
   }
 
   const stamPct = Math.round(player.stamina * 100);
