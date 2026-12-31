@@ -1,0 +1,36 @@
+Build a complete, single-file 3D web game using Three.js (with ES modules via CDN) for an intense, high-speed horse riding game through a rugged, evolving Norwegian wilderness. Structure it as a playable third-person chase experience using procedural geometry and shaders—no external 3D models or textures required.
+
+Layer the visuals, atmosphere, audio, and physics from basic shapes up to a cinematic look:
+
+1. Articulated Horse & Rider Geometry: Build the horse and rider from smooth, tapered procedural meshes (Lathe/Capsule geometry with smooth normals—no boxy primitives). Animate the horse with a realistic 4-beat gallop cycle: articulated legs (upper, lower, hoof), subtle spine undulation, bobbing head/neck, and a flowing tail/mane driven by speed. Mount a small brass lantern to the front of the saddle that automatically ignites at dusk.
+
+2. Procedural PBR Materials (Nordic Palette): Give the horse a glossy chestnut or dark bay coat using MeshStandardMaterial with procedural canvas bump/roughness maps (slightly sweaty sheen on the flanks) and matte leather for the saddle/bridle. Generate authentic Norwegian landscape textures: dark, scaly bark for Norway spruce, reddish-brown upper bark for Scots pine, white peeling bark for silver birch, damp emerald moss, rusty autumn heather, lichen-speckled grey granite, wet mountain slate, snow patches, and dark loamy mud.
+
+3. Evolving Norwegian Biomes, Terrain & Dynamic Hoof Tracks: Generate infinite, rugged terrain using 2D Simplex/Perlin noise with a winding dirt-and-gravel trail cutting through it. Smoothly evolve the landscape, elevation profile, ground shader weights, and InstancedMesh prop distribution as the rider's distance increases, cycling seamlessly through distinct Nordic biomes:
+   - Deep Lowland Spruce Forest (0–600m): Dense towering Norway spruce, thick emerald moss carpets, ferns, muddy puddles, and jumpable fallen mossy logs under a tight canopy.
+   - Birch & Scots Pine Ridge (600–1200m): Rolling uphill terrain where the canopy opens up; silver birch and reddish Scots pine dominate alongside bilberry undergrowth, granite outcrops, and shallow rocky streams to leap over.
+   - Windswept Highland Moor (1200–1800m): Trees thin out and become sparse and gnarled; steeper undulations, rust-colored heather and lichen ground, misty bog pools, scattered glacial boulders, and wide open sky views.
+   - Alpine Ridge & Valley Descent (1800m+): High-altitude slate trail flanked by jagged granite crags, sparse snow patches, and distant mountain silhouettes before winding back down into a fresh forest valley.
+   Implement persistent hoof-print decals or a dynamic trail mask along the path that adapts to the surface (muddy imprints in the forest, dust/gravel or snow tracks in the highlands).
+
+4. Dynamic Day-and-Night Cycle & Nordic Atmosphere: Implement a continuous, smooth day-and-night cycle (completing a full loop every 2–3 minutes, with a key like `T` to fast-forward time) that dynamically interpolates sun/moon position, sky dome gradient, HemisphereLight, shadow-casting DirectionalLight (soft PCF shadows), and dense exponential fog (THREE.FogExp2):
+   - Dawn & Golden Hour: Low warm sun casting long shadows through the trees and across ridges, amber mist, and slanted volumetric god-rays.
+   - Midday: Crisp, cool Nordic daylight with dappled canopy shadows in the woods and bright alpine clarity on the moors.
+   - Blue Hour (Dusk): Deep indigo-violet twilight settling over the landscape.
+   - Night: Starry sky with a procedural moon casting cool silvery-blue moonlight, subtle shimmering aurora borealis ribbons high above the horizon, and the rider's warm, flickering saddle lantern (PointLight) illuminating the horse's neck, the trail ahead, and nearby obstacles.
+
+5. Puddle Reflections & Volumetric Light Shafts: Scatter shallow rain puddles, forest streams, and highland bog pools along the trail using high-gloss/low-roughness reflective planes that catch the shifting sky, silhouettes, moonlight, and lantern glow. Add slanted, additive translucent god-ray cones (faked volumetric sunbeams) that fade in during low sun angles, plus biome-appropriate ambient particles (pollen motes in the woods, drifting mist/light snow flurries in the highlands, and subtle fireflies at night).
+
+6. Weighty Physics & Intense Controls:
+   - Controls: A/D or Left/Right to steer (with horse leaning smoothly into tight turns), W/S or Up/Down to control pace (Trot, Canter, Full Gallop), Space to jump over fallen logs, streams, and rocks, Shift for a stamina-limited sprint burst, T to cycle/fast-forward time of day, and M to mute/unmute audio.
+   - Feedback: Spawn bursts of mud clods, kicked-up gravel, snow spray, or water splashes from the hooves depending on the current biome and surface. Add heavy landing thuds and a brief camera dip when landing from a jump.
+
+7. Speed Sensation & Cinematic Color Grade: Attach a spring-damped chase camera that subtly bobs with the gallop rhythm, widens its FOV dynamically during a sprint burst, and applies subtle micro-shake at full speed. Finish with EffectComposer post-processing: subtle UnrealBloomPass (catching sun glints off water by day, and the lantern glow, moonlight, and aurora by night), directional vignette, and ACESFilmicToneMapping for rich, filmic contrast across all biomes and lighting phases.
+
+8. Minimal HUD & Game Loop: Keep the UI ultra-clean—just a subtle speed/pace indicator, a stamina bar, distance traveled, a minimal time-of-day indicator, a compact mute/volume toggle, and a brief, subtle fade-in label when entering a new biome. Include a simple obstacle collision system (stumbling slows you down with a brief camera jolt rather than an abrupt freeze). Ensure the game runs smoothly at 60 FPS using chunked/recycled terrain and InstancedMesh pools, and handles window resizing cleanly.
+
+9. ElevenLabs AI Sound Effects & Adaptive Nordic Music: Integrate the available ElevenLabs API key (wired via a clearly labeled config/environment variable at the top of the script) to generate and cache rich audio assets using the ElevenLabs Sound Effects and Music APIs, mixed in real time through the Web Audio API:
+   - Surface-Aware SFX: Generate short, crisp sound effects for hoofbeats on mud, gravel/stone, snow, and water splashes, plus horse snorts/breathing, jump exertion, heavy landing thuds, and stumble impacts. Sync hoofbeat playback tightly to the horse's 4-beat gallop cycle with subtle pitch and volume variation.
+   - Biome & Time-of-Day Ambience: Generate seamless ambient beds—wind rustling through dense spruce, open highland gusts, and quiet nocturnal forest sounds—and crossfade them dynamically as biomes and lighting phases shift.
+   - Adaptive Nordic Background Music: Generate an atmospheric Nordic folk-cinematic music track (e.g., moody Hardanger fiddle, deep cello drones, subtle frame drum) that loops cleanly and dynamically adjusts intensity/filter cutoff based on riding speed, sprint bursts, and nightfall.
+   - Caching & Reliability: Unlock the Web Audio `AudioContext` on the first user interaction, cache generated audio buffers in memory (or IndexedDB) so the API is only called once per asset, and include a lightweight procedural Web Audio fallback if any API call fails or is rate-limited so gameplay is never blocked.
