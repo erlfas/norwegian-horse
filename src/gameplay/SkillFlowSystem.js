@@ -136,7 +136,7 @@ export class SkillFlowSystem {
 
     // 1. Check jumpable trail obstacles ahead of the horse
     for (const obs of nearbyObstacles) {
-      if (obs.kind === 'tree' || obs.kind === 'boulder') continue;
+      if (obs.kind === 'tree' || obs.kind === 'boulder' || obs.kind === 'crag') continue;
       const dx = obs.x - player.x;
       const dz = obs.z - player.z;
       const forwardDist = dx * fwdX + dz * fwdZ;
@@ -267,7 +267,7 @@ export class SkillFlowSystem {
     const rightZ = -Math.sin(player.heading);
 
     for (const obs of nearbyObstacles) {
-      if (obs.kind !== 'tree' && obs.kind !== 'boulder') continue;
+      if (obs.kind !== 'tree' && obs.kind !== 'boulder' && obs.kind !== 'crag') continue;
 
       const dx = obs.x - player.x;
       const dz = obs.z - player.z;

@@ -5,6 +5,7 @@ import { buildLoftGeometry } from '../geometry/loft.js';
 // Local Coordinate Space: -Z = Forward (Head), +Z = Rear (Tail), +Y = Up, +X = Right
 export class HorseAndRiderRig {
   constructor(scene, textures) {
+    this.scene = scene;
     this.root = new THREE.Group();
     scene.add(this.root);
 
@@ -35,6 +36,93 @@ export class HorseAndRiderRig {
     this.prevPhase = 0;
     this._hoofWorldTmp = new THREE.Vector3();
     this.lanternWorldPos = new THREE.Vector3();
+
+    // Fatal boulder/crag crash state: horse buckles at rock base while rider is thrown in a parabolic arc
+    this.crashState = {
+      active: false,
+      crushProgress: 0,
+      rollSide: 1,
+      riderPos: new THREE.Vector3(),
+      riderVel: new THREE.Vector3(),
+      riderYaw: 0,
+      riderPitch: 0,
+      riderRoll: 0,
+      pitchSpin: 0,
+      rollSpin: 0,
+      bounced: false,
+      grounded: false,
+      justHitGround: false
+    };
+  }
+
+  triggerRockCrushAndEject({ heading = 0, preSpeed = 16, rollSide = 1 } = {}) {
+    if (this.crashState.active) return;
+
+    this.root.updateMatrixWorld(true);
+    this.riderHipPivot.getWorldPosition(this.crashState.riderPos);
+
+    // Detach rider from saddle onto scene root so rider flies forward independently of the crushed horse!
+    this.scene.add(this.riderHipPivot);
+    this.riderHipPivot.position.copy(this.crashState.riderPos);
+    this.riderHipPivot.rotation.set(-0.28, heading, 0, 'YXZ');
+
+    for (let s = 0; s < this.reins.length; s++) {
+      this.reins[s].line.visible = false;
+    }
+
+    const launchSpeed = clamp(preSpeed * 0.72 + 4.5, 6.8, 16.5);
+    const sideSign = rollSide >= 0 ? 1 : -1;
+    const fwdX = -Math.sin(heading);
+    const fwdZ = -Math.cos(heading);
+    const rightX = Math.cos(heading);
+    const rightZ = -Math.sin(heading);
+
+    const cs = this.crashState;
+    cs.active = true;
+    cs.crushProgress = 0;
+    cs.rollSide = sideSign;
+    cs.riderVel.set(
+      fwdX * launchSpeed + rightX * (sideSign * 1.35),
+      5.2 + clamp(preSpeed * 0.14, 0, 3.4),
+      fwdZ * launchSpeed + rightZ * (sideSign * 1.35)
+    );
+    cs.riderYaw = heading;
+    cs.riderPitch = -0.32;
+    cs.riderRoll = 0;
+    cs.pitchSpin = -6.8;
+    cs.rollSpin = sideSign * 3.4;
+    cs.bounced = false;
+    cs.grounded = false;
+    cs.justHitGround = false;
+  }
+
+  resetCrashState() {
+    if (this.riderHipPivot.parent !== this.saddleGroup) {
+      this.saddleGroup.add(this.riderHipPivot);
+    }
+    this.riderHipPivot.position.set(0, 0.05, 0.04);
+    this.riderHipPivot.rotation.set(0, 0, 0);
+    this.riderTorso.rotation.set(0, 0, 0);
+    this.riderHead.rotation.set(0, 0, 0);
+    for (const arm of this.riderArms) {
+      arm.shoulder.rotation.set(0, 0, 0);
+      arm.elbow.rotation.set(0, 0, 0);
+    }
+
+    this.postureGroup.rotation.set(0, 0, 0);
+    this.pelvisGroup.position.set(0, 1.13, 0);
+    this.neckPivot.rotation.set(0, 0, 0);
+    this.headPivot.rotation.set(0, 0, 0);
+
+    for (let s = 0; s < this.reins.length; s++) {
+      this.reins[s].line.visible = true;
+    }
+
+    this.crashState.active = false;
+    this.crashState.crushProgress = 0;
+    this.crashState.bounced = false;
+    this.crashState.grounded = false;
+    this.crashState.justHitGround = false;
   }
 
   _createMaterials(textures) {
@@ -597,6 +685,95 @@ export class HorseAndRiderRig {
     this.root.position.set(x, y, z);
     this.root.rotation.y = heading;
 
+    const hoofContacts = this._contactsOut;
+    hoofContacts.length = 0;
+
+    // Fatal Rock Crush & Rider Thrown-Off Ragdoll Simulation
+    if (this.crashState.active) {
+      const cs = this.crashState;
+      cs.justHitGround = false;
+      cs.crushProgress = Math.min(1.0, cs.crushProgress + dt * 4.4);
+      const cp = smoothstep(0, 1, cs.crushProgress);
+
+      // 1. Horse crumples down onto its knees & flank at the base of the boulder
+      this.pelvisGroup.position.y = lerp(1.12, 0.44, cp);
+      this.postureGroup.rotation.z = lerp(this.postureGroup.rotation.z, cs.rollSide * 1.18, Math.min(1, dt * 10));
+      this.postureGroup.rotation.x = lerp(this.postureGroup.rotation.x, terrainPitch - 0.42 * cp, Math.min(1, dt * 12));
+      this.rearSpinePivot.rotation.x = 0.16 * cp;
+      this.frontSpinePivot.rotation.x = -0.24 * cp;
+      this.neckPivot.rotation.x = lerp(this.neckPivot.rotation.x, 0.34, Math.min(1, dt * 9));
+      this.neckPivot.rotation.z = lerp(this.neckPivot.rotation.z, cs.rollSide * 0.32, Math.min(1, dt * 9));
+
+      for (let kIdx = 0; kIdx < 4; kIdx++) {
+        const leg = this.legs[this._legKeys[kIdx]];
+        if (leg.isFore) {
+          leg.upper.rotation.x = lerp(leg.upper.rotation.x, 1.12, cp);
+          leg.lower.rotation.x = lerp(leg.lower.rotation.x, -1.85, cp);
+          leg.hoof.rotation.x = -0.45 * cp;
+        } else {
+          leg.upper.rotation.x = lerp(leg.upper.rotation.x, -0.78, cp);
+          leg.lower.rotation.x = lerp(leg.lower.rotation.x, 1.32, cp);
+          leg.hoof.rotation.x = -0.35 * cp;
+        }
+      }
+
+      // 2. Thrown rider flies forward in a ballistic parabolic arc, tumbles, bounces once, and skids to rest
+      if (!cs.grounded) {
+        cs.riderVel.y -= 19.6 * dt;
+        cs.riderPos.addScaledVector(cs.riderVel, dt);
+
+        const groundAtRider =
+          (typeof state.getGroundY === 'function' ? state.getGroundY(cs.riderPos.x, cs.riderPos.z) : y) + 0.25;
+
+        if (cs.riderPos.y <= groundAtRider) {
+          cs.riderPos.y = groundAtRider;
+          if (!cs.bounced) {
+            cs.bounced = true;
+            cs.justHitGround = true;
+            cs.riderVel.y = Math.min(2.7, Math.abs(cs.riderVel.y) * 0.28);
+            cs.riderVel.x *= 0.46;
+            cs.riderVel.z *= 0.46;
+            cs.pitchSpin *= 0.35;
+            cs.rollSpin *= 0.4;
+          } else {
+            cs.riderVel.y = 0;
+            const skidDecay = Math.max(0, 1.0 - dt * 6.8);
+            cs.riderVel.x *= skidDecay;
+            cs.riderVel.z *= skidDecay;
+            cs.pitchSpin *= Math.max(0, 1.0 - dt * 9.0);
+            cs.rollSpin *= Math.max(0, 1.0 - dt * 9.0);
+            cs.riderPitch = lerp(cs.riderPitch, -Math.PI * 0.47, Math.min(1, dt * 6.5));
+            if (cs.riderVel.x * cs.riderVel.x + cs.riderVel.z * cs.riderVel.z < 0.015) {
+              cs.grounded = true;
+            }
+          }
+        }
+
+        cs.riderPitch += cs.pitchSpin * dt;
+        cs.riderRoll += cs.rollSpin * dt;
+      }
+
+      this.riderHipPivot.position.copy(cs.riderPos);
+      this.riderHipPivot.rotation.set(cs.riderPitch, cs.riderYaw, cs.riderRoll, 'YXZ');
+
+      const flail = cs.bounced ? 0.35 : 1.0;
+      this.riderTorso.rotation.x = -0.25 * flail;
+      for (const arm of this.riderArms) {
+        arm.shoulder.rotation.x = lerp(arm.shoulder.rotation.x, -1.25 * flail, Math.min(1, dt * 12));
+        arm.shoulder.rotation.z = lerp(arm.shoulder.rotation.z, arm.side * 0.82 * flail, Math.min(1, dt * 12));
+        arm.elbow.rotation.x = -0.35 * flail;
+      }
+
+      const flicker = 0.86 + 0.10 * Math.sin(elapsed * 17.3) + 0.06 * Math.sin(elapsed * 31.7 + 1.4);
+      const lanternPower = nightLightFactor * flicker;
+      this.lanternLight.intensity = lanternPower * 4.8;
+      this.mats.lanternGlass.emissiveIntensity = 0.06 + lanternPower * 4.2;
+      this.root.updateMatrixWorld(true);
+      this.lanternGlassMesh.getWorldPosition(this.lanternWorldPos);
+
+      return hoofContacts;
+    }
+
     const speedNorm = clamp(speed / 21.0, 0, 1.35);
     const gaitWeight = smoothstep(0.4, 3.2, speed);
 
@@ -613,8 +790,6 @@ export class HorseAndRiderRig {
     offsets.FL = lerp(0.52, 0.41, gallopBlend);
     offsets.FR = lerp(0.02, 0.55, gallopBlend);
 
-    const hoofContacts = this._contactsOut;
-    hoofContacts.length = 0;
     const p = this.stridePhase;
     const twoPi = Math.PI * 2.0;
 

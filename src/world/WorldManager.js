@@ -390,9 +390,7 @@ export class WorldManager {
         col.setHSL(0.38 + (rScale - 0.5) * 0.04, 0.38, 0.15 + rZ * 0.06);
         this.pools.spruceCrown.setColorAt(idx, col);
 
-        if (offset < infoCenter.halfW + 5.5) {
-          obstacles.push({ kind: 'tree', x: vx, y: vy, z: vz, radius: 0.48 * sc, height: 8.0 });
-        }
+        obstacles.push({ kind: 'tree', x: vx, y: vy, z: vz, radius: 0.48 * sc, height: 8.0 });
       } else if (rType < pSpruce + pBirch && nBirch < this.caps.birch) {
         const sc = (0.82 + rScale * 0.52) * stunted;
         dummy.position.set(vx, vy - 0.1, vz);
@@ -407,9 +405,7 @@ export class WorldManager {
         col.setRGB(lerp(0.24, 0.62, autumnTint), lerp(0.38, 0.44, autumnTint), lerp(0.13, 0.11, autumnTint));
         this.pools.birchCrown.setColorAt(idx, col);
 
-        if (offset < infoCenter.halfW + 5.5) {
-          obstacles.push({ kind: 'tree', x: vx, y: vy, z: vz, radius: 0.36 * sc, height: 6.5 });
-        }
+        obstacles.push({ kind: 'tree', x: vx, y: vy, z: vz, radius: 0.36 * sc, height: 6.5 });
       } else if (nPine < this.caps.pine) {
         const sc = (0.82 + rScale * 0.58) * stunted;
         dummy.position.set(vx, vy - 0.15, vz);
@@ -423,9 +419,7 @@ export class WorldManager {
         col.setHSL(0.31 + (rScale - 0.5) * 0.03, 0.34, 0.18 + rZ * 0.05);
         this.pools.pineCrown.setColorAt(idx, col);
 
-        if (offset < infoCenter.halfW + 5.5) {
-          obstacles.push({ kind: 'tree', x: vx, y: vy, z: vz, radius: 0.46 * sc, height: 7.5 });
-        }
+        obstacles.push({ kind: 'tree', x: vx, y: vy, z: vz, radius: 0.46 * sc, height: 7.5 });
       }
     }
     finalizeSlice('spruceTrunk', this.caps.spruce, nSpruce);
@@ -499,9 +493,15 @@ export class WorldManager {
       col.setRGB(shade, shade * 1.01, shade * 1.03);
       this.pools.boulder.setColorAt(idx, col);
 
-      if (off < tInfo.halfW + 4.5) {
-        obstacles.push({ kind: 'boulder', x: vx, y: vy, z: vz, radius: sx * 0.85, height: sy * 1.2 });
-      }
+      // Register EVERY spawned granite boulder with accurate 3D visual radius so none can ever be ghosted through!
+      obstacles.push({
+        kind: 'boulder',
+        x: vx,
+        y: vy,
+        z: vz,
+        radius: sx * 1.04,
+        height: Math.max(1.1, sy * 1.2)
+      });
     }
 
     const cragCount = Math.floor(bw.w3 * 16 + bw.w2 * 3);
@@ -528,6 +528,16 @@ export class WorldManager {
       const snowBright = lerp(0.65, 1.02, rS * bw.w3);
       col.setRGB(snowBright * 0.92, snowBright * 0.96, snowBright);
       this.pools.crag.setColorAt(idx, col);
+
+      // Register EVERY jagged Alpine Crag spire as a solid fatal granite rock obstacle!
+      obstacles.push({
+        kind: 'crag',
+        x: vx,
+        y: vy,
+        z: vz,
+        radius: sc * 1.9,
+        height: sc * 7.2
+      });
     }
 
     // 4. JUMPABLE TRAIL OBSTACLES, BRANCHING FORK LANDMARKS, FJELLSTUE GATES & REFLECTIVE WATER
@@ -656,7 +666,7 @@ export class WorldManager {
         this.pools.crag.setMatrixAt(cIdx, dummy.matrix);
         col.setRGB(0.66, 0.70, 0.74);
         this.pools.crag.setColorAt(cIdx, col);
-        obstacles.push({ kind: 'boulder', x: ix, y: iy, z: zIsland, radius: 2.5, height: 9.0 });
+        obstacles.push({ kind: 'crag', x: ix, y: iy, z: zIsland, radius: 2.75, height: 9.5 });
       }
 
       // 4C. Safe Valley Stamina Sanctuary Spring & Golden Cloudberry Glow-Stones (u = 0.52)
@@ -864,6 +874,14 @@ export class WorldManager {
               this.pools.boulder.setMatrixAt(bIdx, dummy.matrix);
               col.setRGB(0.62, 0.66, 0.68);
               this.pools.boulder.setColorAt(bIdx, col);
+              obstacles.push({
+                kind: 'boulder',
+                x: bx,
+                y: by,
+                z: bz,
+                radius: 0.88,
+                height: 0.42
+              });
             }
           }
           obstacles.push({

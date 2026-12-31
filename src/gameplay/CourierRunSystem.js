@@ -120,6 +120,15 @@ export class CourierRunSystem {
     return true;
   }
 
+  // Immediate fatal crash when slamming into a massive boulder or alpine crag (horse crushed, rider thrown off)
+  triggerFatalCrash(reason = 'rock_crush', stats = {}) {
+    if (this.gameOver) return false;
+    this.stability = 0;
+    this.stabilityFlash = 1.0;
+    this._triggerGameOver(reason, stats);
+    return true;
+  }
+
   _reachNextFjellstue() {
     this.checkpointsReached += 1;
     this.tier = this.checkpointsReached + 1;

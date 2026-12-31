@@ -26,6 +26,7 @@ import { WolfPackSystem } from './entities/WolfPackSystem.js';
 import { SkillFlowSystem } from './gameplay/SkillFlowSystem.js';
 import { CourierRunSystem, COURIER_CONFIG } from './gameplay/CourierRunSystem.js';
 import { WeatherAndSurfaceSystem } from './gameplay/WeatherAndSurfaceSystem.js';
+import { resolveObstacleCollision } from './gameplay/RockCollisionPhysics.js';
 import { NordicAtmosphere } from './atmosphere/NordicAtmosphere.js';
 import { NordicAudioEngine } from './audio/NordicAudioEngine.js';
 
@@ -250,6 +251,7 @@ const audio = new NordicAudioEngine(({ muted, state }) => {
 
 let openJumpBonusCooldown = 0;
 let flowPopTimeout = null;
+let crashModalTimeout = null;
 let gameOverAtMs = 0;
 const _burstVecTmp = new THREE.Vector3();
 const _playerVecTmp = new THREE.Vector3();
@@ -266,7 +268,8 @@ const _rigStateTmp = {
   terrainPitch: 0,
   stumbleShock: 0,
   isSprinting: false,
-  crosswind: 0
+  crosswind: 0,
+  getGroundY: getTerrainHeight
 };
 
 function getRunStats() {
@@ -285,13 +288,20 @@ function presentGameOverModal(summary) {
 
   if (!ui.gameOverOverlay) return;
   const isTime = summary.reason === 'time_expired';
+  const isRockCrush = summary.reason === 'rock_crush';
   if (ui.goKicker) {
-    ui.goKicker.textContent = isTime
-      ? 'Nightfall Claimed the Dispatch'
-      : 'Unseated in the Wilderness';
+    ui.goKicker.textContent = isRockCrush
+      ? 'Crushed Against Granite'
+      : isTime
+        ? 'Nightfall Claimed the Dispatch'
+        : 'Unseated in the Wilderness';
   }
   if (ui.goTitle) {
-    ui.goTitle.textContent = isTime ? 'Time Expired' : 'Saddle Lost';
+    ui.goTitle.textContent = isRockCrush
+      ? 'Thrown From the Saddle'
+      : isTime
+        ? 'Time Expired'
+        : 'Saddle Lost';
   }
   if (ui.goBestBadge) {
     ui.goBestBadge.hidden = !summary.isNewBestDistance;
@@ -346,9 +356,24 @@ const courierRun = new CourierRunSystem((evt) => {
   } else if (evt.type === 'stability_damaged') {
     hapticPulse([38, 24, 48]);
   } else if (evt.type === 'game_over') {
-    audio.playSkillChime('broken', 1);
-    hapticPulse([55, 40, 75]);
-    presentGameOverModal(evt.summary);
+    if (crashModalTimeout) {
+      clearTimeout(crashModalTimeout);
+      crashModalTimeout = null;
+    }
+    if (evt.reason === 'rock_crush') {
+      // Lock controls immediately so player watches the horse crumple and rider fly over the boulder for 1.0s!
+      gameOverAtMs = performance.now();
+      player.gameOver = true;
+      resetAllHeldInputs();
+      crashModalTimeout = setTimeout(() => {
+        crashModalTimeout = null;
+        if (player.gameOver) presentGameOverModal(evt.summary);
+      }, 1020);
+    } else {
+      audio.playSkillChime('broken', 1);
+      hapticPulse([55, 40, 75]);
+      presentGameOverModal(evt.summary);
+    }
   }
 });
 
@@ -399,6 +424,8 @@ const player = {
   x: 0,
   y: startY,
   z: 0,
+  prevX: 0,
+  prevZ: 0,
   heading: 0,
   moveHeading: 0,
   turnRate: 0,
@@ -533,6 +560,10 @@ function beginRide() {
 function restartRide() {
   if (performance.now() - gameOverAtMs < 420) return;
 
+  if (crashModalTimeout) {
+    clearTimeout(crashModalTimeout);
+    crashModalTimeout = null;
+  }
   resetAllHeldInputs();
   claimedSprings.clear();
   resolvedGorges.clear();
@@ -546,6 +577,8 @@ function restartRide() {
   player.x = 0;
   player.y = y0;
   player.z = 0;
+  player.prevX = 0;
+  player.prevZ = 0;
   player.heading = 0;
   player.moveHeading = 0;
   player.turnRate = 0;
@@ -569,6 +602,7 @@ function restartRide() {
   weatherSystem.reset();
   skillFlow.reset();
   wolfPack.reset();
+  horseRig.resetCrashState();
   hoofTracks.reset();
   hoofParticles.reset();
   world.resetObstructionFlags();
@@ -1111,14 +1145,61 @@ function triggerStumble(kind) {
   }
 }
 
+function triggerFatalRockCrash(hit) {
+  const preCrashSpeed = Math.max(player.speed, 11.0);
+  player.x = hit.clampedX;
+  player.z = hit.clampedZ;
+  player.prevX = player.x;
+  player.prevZ = player.z;
+  player.speed = 0;
+  player.turnRate = 0;
+  player.isSprinting = false;
+  player.isAirborne = false;
+  player.airVelY = 0;
+  player.stumbleShock = 1.0;
+
+  camState.shakeTrauma = 1.0;
+  camState.dipVel -= 4.8;
+
+  // Crush horse at base of boulder and hurl rider forward out of the saddle!
+  horseRig.triggerRockCrushAndEject({
+    heading: player.heading,
+    preSpeed: preCrashSpeed,
+    rollSide: hit.rollSide
+  });
+
+  const gY = getTerrainHeight(player.x, player.z);
+  player.y = gY;
+  hoofParticles.spawnBurst(
+    _burstVecTmp.set(player.x, gY + 0.45, player.z),
+    player.heading,
+    preCrashSpeed,
+    'gravel',
+    30,
+    1.65
+  );
+
+  audio.playRockCrashAndShout();
+  hapticPulse([65, 30, 85, 35, 95]);
+  skillFlow.onStumble();
+  courierRun.triggerFatalCrash('rock_crush', getRunStats());
+}
+
 function evaluateObstacleCollisions(dt, groundY) {
   const clearance = player.y - groundY;
   const nearby = world.getNearbyObstacles(player.z);
 
-  // Detect mid-air clearance over fallen logs, rocky streams, and boulders (landing surge awards on touchdown!)
+  // Detect mid-air clearance over fallen logs, rocky streams, and jumpable trail ledges
   if (player.isAirborne) {
     for (const obs of nearby) {
-      if (obs.kind === 'tree' || obs.kind === 'boulder' || obs._leapRewarded === Math.floor(-player.z / 30)) continue;
+      if (
+        obs.kind === 'tree' ||
+        obs.kind === 'boulder' ||
+        obs.kind === 'crag' ||
+        obs._leapRewarded === Math.floor(-player.z / 30)
+      ) {
+        continue;
+      }
       if (clearance >= obs.jumpHeight * 0.56) {
         const dx = player.x - obs.x;
         const dz = player.z - obs.z;
@@ -1136,48 +1217,42 @@ function evaluateObstacleCollisions(dt, groundY) {
   }
 
   if (player.stumbleCooldown > 0) {
-    player.stumbleCooldown -= dt;
+    player.stumbleCooldown = Math.max(0, player.stumbleCooldown - dt);
+  }
+
+  const hit = resolveObstacleCollision({
+    prevX: player.prevX,
+    prevZ: player.prevZ,
+    x: player.x,
+    z: player.z,
+    heading: player.heading,
+    clearance,
+    stumbleCooldown: player.stumbleCooldown,
+    nearbyObstacles: nearby
+  });
+
+  // Always apply physical deflection against tree trunks so horse never overlaps solid props
+  player.x = hit.clampedX;
+  player.z = hit.clampedZ;
+
+  if (hit.type === 'fatal_rock') {
+    triggerFatalRockCrash(hit);
     return;
   }
 
-  for (const obs of nearby) {
-    if (obs.kind === 'tree' || obs.kind === 'boulder') {
-      const dx = player.x - obs.x;
-      const dz = player.z - obs.z;
-      const minR = obs.radius + 0.48;
-      const d2 = dx * dx + dz * dz;
-      if (d2 < minR * minR && clearance < obs.height) {
-        const d = Math.sqrt(d2) || 0.01;
-        player.x = obs.x + (dx / d) * (minR + 0.12);
-        triggerStumble(obs.kind);
-        return;
-      }
-    } else {
-      if (clearance >= obs.jumpHeight * 0.58) continue;
-
-      const dx = player.x - obs.x;
-      const dz = player.z - obs.z;
-      const cosY = Math.cos(-obs.yaw);
-      const sinY = Math.sin(-obs.yaw);
-      const localX = dx * cosY - dz * sinY;
-      const localZ = dx * sinY + dz * cosY;
-
-      if (Math.abs(localX) < obs.halfWidth && Math.abs(localZ) < obs.depth) {
-          if (obs.kind === 'stream_rocks') {
-            hoofParticles.spawnBurst(
-              _burstVecTmp.set(player.x, groundY, player.z),
-              player.heading,
-              player.speed,
-              'water',
-              22,
-              1.35
-            );
-            audio.playHoofbeat('water', 1.0, true);
-          }
-        triggerStumble(obs.kind);
-        return;
-      }
+  if (hit.type === 'stumble') {
+    if (hit.obsKind === 'stream_rocks') {
+      hoofParticles.spawnBurst(
+        _burstVecTmp.set(player.x, groundY, player.z),
+        player.heading,
+        player.speed,
+        'water',
+        22,
+        1.35
+      );
+      audio.playHoofbeat('water', 1.0, true);
     }
+    triggerStumble(hit.obsKind);
   }
 }
 
@@ -1348,18 +1423,26 @@ function animate(nowMs) {
     const rightPushZ = -Math.sin(player.heading) * safeLatPush * dt;
     const vx = -Math.sin(player.moveHeading) * stepDist + rightPushX;
     const vz = -Math.cos(player.moveHeading) * stepDist + rightPushZ;
+    player.prevX = player.x;
+    player.prevZ = player.z;
     player.x += vx;
     player.z += vz;
     if (-vz > 0) player.rawDistance = Math.max(player.rawDistance, -player.z);
     player.distanceTraveled = player.rawDistance + player.bonusDistance;
   } else if (player.gameOver) {
-    // Coast smoothly to a halt behind the Courier Summary card
     player.isSprinting = false;
-    player.speed = lerp(player.speed, 0, Math.min(1, dt * 4.2));
-    player.turnRate = lerp(player.turnRate, 0, Math.min(1, dt * 6.0));
-    const stepDist = player.speed * dt;
-    player.x += -Math.sin(player.moveHeading) * stepDist;
-    player.z += -Math.cos(player.moveHeading) * stepDist;
+    if (horseRig.crashState.active) {
+      // Dead stop against granite boulder—never drift forward through the rock!
+      player.speed = 0;
+      player.turnRate = 0;
+    } else {
+      // Coast smoothly to a halt on time-expiry / wolf unseating
+      player.speed = lerp(player.speed, 0, Math.min(1, dt * 4.2));
+      player.turnRate = lerp(player.turnRate, 0, Math.min(1, dt * 6.0));
+      const stepDist = player.speed * dt;
+      player.x += -Math.sin(player.moveHeading) * stepDist;
+      player.z += -Math.cos(player.moveHeading) * stepDist;
+    }
   } else {
     player.speed = 0;
     player.turnRate = 0;
@@ -1476,6 +1559,16 @@ function animate(nowMs) {
   _rigStateTmp.crosswind = weatherSnap.windSign * weatherSnap.gustStrength;
   const hoofContacts = horseRig.update(dt, elapsed, _rigStateTmp, atmoState.lanternFactor);
 
+  // Spawn snow/gravel impact puff & thud when the thrown rider hits the ground!
+  if (horseRig.crashState.justHitGround) {
+    const rp = horseRig.crashState.riderPos;
+    const rInfo = getTerrainInfo(rp.x, rp.z);
+    const rSurf = classifySurfaceAt(rp.x, rp.z, rInfo);
+    hoofParticles.spawnBurst(rp, player.heading, 10.0, rSurf, 18, 1.25);
+    audio.playOneShot('land_thud', 0.85, 0.88);
+    hapticPulse([28, 20, 36]);
+  }
+
   sharedUniforms.uLanternPos.value.copy(horseRig.lanternWorldPos);
   sharedUniforms.uLanternIntensity.value = atmoState.lanternFactor;
 
@@ -1565,9 +1658,17 @@ function animate(nowMs) {
   camState.pos.z = lerp(camState.pos.z, desiredCamZ, posStiff);
 
   const lookAhead = lerp(3.5, 8.5, speedNorm);
-  const desiredLookX = player.x - backX * lookAhead - rightX * (player.turnRate * 0.6);
-  const desiredLookY = player.y + 1.58 + Math.sin(player.terrainPitch) * 2.4 + camState.dipOffset * 0.45;
-  const desiredLookZ = player.z - backZ * lookAhead - rightZ * (player.turnRate * 0.6);
+  let desiredLookX = player.x - backX * lookAhead - rightX * (player.turnRate * 0.6);
+  let desiredLookY = player.y + 1.58 + Math.sin(player.terrainPitch) * 2.4 + camState.dipOffset * 0.45;
+  let desiredLookZ = player.z - backZ * lookAhead - rightZ * (player.turnRate * 0.6);
+
+  // Frame both the crushed horse against the boulder and the thrown rider flying ahead!
+  if (horseRig.crashState.active) {
+    const rp = horseRig.crashState.riderPos;
+    desiredLookX = lerp(player.x, rp.x, 0.62);
+    desiredLookY = lerp(player.y + 0.9, rp.y + 0.45, 0.55);
+    desiredLookZ = lerp(player.z, rp.z, 0.62);
+  }
 
   const lookStiff = 1.0 - Math.exp(-dt * 13.0);
   camState.look.x = lerp(camState.look.x, desiredLookX, lookStiff);

@@ -646,6 +646,91 @@ export class NordicAudioEngine {
     osc.stop(now + 0.18);
   }
 
+  // Visceral granite boulder collision crunch + distressed horse snort + vocal formant rider shout!
+  playRockCrashAndShout() {
+    if (!this.unlocked || !this.ctx || this.muted) return;
+    const now = this.ctx.currentTime;
+
+    // 1. Massive low-end granite impact thud & bone-crunching rock shatter
+    const sub = this.ctx.createOscillator();
+    const subG = this.ctx.createGain();
+    sub.type = 'triangle';
+    sub.frequency.setValueAtTime(142, now);
+    sub.frequency.exponentialRampToValueAtTime(24, now + 0.42);
+    subG.gain.setValueAtTime(0.88, now);
+    subG.gain.exponentialRampToValueAtTime(0.001, now + 0.46);
+    sub.connect(subG);
+    subG.connect(this.sfxBus);
+    sub.start(now);
+    sub.stop(now + 0.48);
+
+    if (this.pinkNoiseBuffer) {
+      const nSrc = this.ctx.createBufferSource();
+      nSrc.buffer = this.pinkNoiseBuffer;
+      const nFlt = this.ctx.createBiquadFilter();
+      nFlt.type = 'bandpass';
+      nFlt.frequency.setValueAtTime(920, now);
+      nFlt.frequency.exponentialRampToValueAtTime(240, now + 0.35);
+      nFlt.Q.value = 1.1;
+      const nG = this.ctx.createGain();
+      nG.gain.setValueAtTime(0.75, now);
+      nG.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+      nSrc.connect(nFlt);
+      nFlt.connect(nG);
+      nG.connect(this.sfxBus);
+      nSrc.start(now, Math.random() * 0.4);
+      nSrc.stop(now + 0.4);
+    }
+
+    // 2. Procedural dual-formant vocal Rider Shout ("AAAH-UGH!") as rider is thrown from saddle
+    const voice = this.ctx.createOscillator();
+    const vibrato = this.ctx.createOscillator();
+    const vibG = this.ctx.createGain();
+    const f1 = this.ctx.createBiquadFilter();
+    const f2 = this.ctx.createBiquadFilter();
+    const vG = this.ctx.createGain();
+
+    const tShout = now + 0.04;
+    voice.type = 'sawtooth';
+    voice.frequency.setValueAtTime(245, tShout);
+    voice.frequency.linearRampToValueAtTime(272, tShout + 0.07);
+    voice.frequency.exponentialRampToValueAtTime(148, tShout + 0.44);
+
+    vibrato.frequency.value = 18.0;
+    vibG.gain.value = 7.5;
+    vibrato.connect(vibG);
+    vibG.connect(voice.frequency);
+
+    // Open-vowel "AAH" vocal tract formants (F1 ~ 760 Hz, F2 ~ 1280 Hz)
+    f1.type = 'bandpass';
+    f1.frequency.setValueAtTime(780, tShout);
+    f1.frequency.exponentialRampToValueAtTime(540, tShout + 0.44);
+    f1.Q.value = 4.8;
+
+    f2.type = 'bandpass';
+    f2.frequency.setValueAtTime(1320, tShout);
+    f2.frequency.exponentialRampToValueAtTime(980, tShout + 0.44);
+    f2.Q.value = 5.5;
+
+    vG.gain.setValueAtTime(0.001, tShout);
+    vG.gain.linearRampToValueAtTime(0.38, tShout + 0.045);
+    vG.gain.exponentialRampToValueAtTime(0.001, tShout + 0.46);
+
+    voice.connect(f1);
+    voice.connect(f2);
+    f1.connect(vG);
+    f2.connect(vG);
+    vG.connect(this.sfxBus);
+
+    voice.start(tShout);
+    vibrato.start(tShout);
+    voice.stop(tShout + 0.48);
+    vibrato.stop(tShout + 0.48);
+
+    this.playOneShot('stumble_impact', 0.95, 0.86);
+    this.playOneShot('horse_snort', 0.92, 1.24);
+  }
+
   update(
     dt,
     speed,
