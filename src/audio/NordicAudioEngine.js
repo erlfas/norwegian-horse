@@ -1,0 +1,450 @@
+import { STATIC_AUDIO_MANIFEST } from '../config.js';
+import { clamp, lerp } from '../math/terrain.js';
+
+export class NordicAudioEngine {
+  constructor(onStatusChange) {
+    this.onStatusChange = onStatusChange || (() => {});
+    this.ctx = null;
+    this.unlocked = false;
+    this.muted = false;
+
+    this.rawPreloaded = new Map(); // id -> ArrayBuffer (prefetched before click!)
+    this.buffers = new Map();      // id -> { buffer: AudioBuffer, onset: number }
+    this.activeLoops = new Map();  // id -> { src, gain }
+    this.decodingStarted = false;
+
+    this.snortCooldown = 4.0;
+    this.synthDrumTimer = 0;
+
+    // Begin prefetching static MP3 files immediately so audio plays with zero delay on first click
+    this._prefetchPromise = this._prefetchStaticFiles();
+  }
+
+  _resolveAssetUrl(relUrl) {
+    const base = (import.meta.env && import.meta.env.BASE_URL) || '/';
+    const cleanBase = base.endsWith('/') ? base.slice(0, -1) : base;
+    const cleanRel = relUrl.startsWith('/') ? relUrl : `/${relUrl}`;
+    return `${cleanBase}${cleanRel}`;
+  }
+
+  async _prefetchStaticFiles() {
+    await Promise.all(
+      STATIC_AUDIO_MANIFEST.map(async (item) => {
+        try {
+          const res = await fetch(this._resolveAssetUrl(item.url));
+          if (res.ok) {
+            const buf = await res.arrayBuffer();
+            if (buf && buf.byteLength > 256) {
+              this.rawPreloaded.set(item.id, buf);
+            }
+          }
+        } catch (err) {
+          console.warn(`[Audio] Static prefetch skipped for ${item.id}:`, err?.message || err);
+        }
+      })
+    );
+  }
+
+  async unlock() {
+    if (!this.ctx) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      this.ctx = new AudioCtx();
+
+      this.masterGain = this.ctx.createGain();
+      this.masterGain.gain.value = this.muted ? 0 : 0.88;
+      this.masterGain.connect(this.ctx.destination);
+
+      this.sfxBus = this.ctx.createGain();
+      this.sfxBus.gain.value = 0.95;
+      this.sfxBus.connect(this.masterGain);
+
+      this.ambBus = this.ctx.createGain();
+      this.ambBus.gain.value = 0.55;
+      this.ambBus.connect(this.masterGain);
+
+      this.musicGain = this.ctx.createGain();
+      this.musicGain.gain.value = 0.48;
+
+      this.musicFilter = this.ctx.createBiquadFilter();
+      this.musicFilter.type = 'lowpass';
+      this.musicFilter.frequency.value = 1800;
+      this.musicFilter.Q.value = 0.7;
+
+      this.musicBassBoost = this.ctx.createBiquadFilter();
+      this.musicBassBoost.type = 'peaking';
+      this.musicBassBoost.frequency.value = 92;
+      this.musicBassBoost.Q.value = 0.9;
+      this.musicBassBoost.gain.value = 1.0;
+
+      this.musicGain.connect(this.musicFilter);
+      this.musicFilter.connect(this.musicBassBoost);
+      this.musicBassBoost.connect(this.masterGain);
+
+      this._createNoiseBuffer();
+      this._startProceduralAmbienceAndMusicFallback();
+    }
+
+    if (this.ctx.state === 'suspended') {
+      await this.ctx.resume();
+    }
+    this.unlocked = true;
+
+    if (!this.decodingStarted) {
+      this.decodingStarted = true;
+      this._decodeStaticAssets();
+    }
+  }
+
+  toggleMute() {
+    this.muted = !this.muted;
+    if (this.ctx && this.masterGain) {
+      this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.88, this.ctx.currentTime, 0.06);
+    }
+    this._emitStatus(this.lastState || 'ready');
+    return this.muted;
+  }
+
+  _emitStatus(state = 'ready') {
+    this.lastState = state;
+    this.onStatusChange({ muted: this.muted, state });
+  }
+
+  _createNoiseBuffer() {
+    const len = this.ctx.sampleRate * 2;
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    let b0 = 0, b1 = 0, b2 = 0;
+    for (let i = 0; i < len; i++) {
+      const white = Math.random() * 2 - 1;
+      b0 = 0.99765 * b0 + white * 0.099046;
+      b1 = 0.96300 * b1 + white * 0.2965164;
+      b2 = 0.57000 * b2 + white * 1.0526913;
+      data[i] = (b0 + b1 + b2 + white * 0.1848) * 0.18;
+    }
+    this.pinkNoiseBuffer = buf;
+  }
+
+  _startProceduralAmbienceAndMusicFallback() {
+    const now = this.ctx.currentTime;
+
+    const makeWindLayer = (freq, q, initGain) => {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.pinkNoiseBuffer;
+      src.loop = true;
+      const flt = this.ctx.createBiquadFilter();
+      flt.type = 'bandpass';
+      flt.frequency.value = freq;
+      flt.Q.value = q;
+      const g = this.ctx.createGain();
+      g.gain.value = initGain;
+      src.connect(flt);
+      flt.connect(g);
+      g.connect(this.ambBus);
+      src.start(now);
+      return { src, flt, gain: g };
+    };
+
+    this.procSpruceWind = makeWindLayer(520, 0.9, 0.18);
+    this.procHighlandWind = makeWindLayer(310, 1.8, 0.04);
+
+    this.procMusicBus = this.ctx.createGain();
+    this.procMusicBus.gain.value = 0.30;
+    this.procMusicBus.connect(this.musicGain);
+
+    const droneFreqs = [73.42, 110.0, 146.83, 220.0];
+    this.procDroneOscs = droneFreqs.map((f, idx) => {
+      const osc = this.ctx.createOscillator();
+      osc.type = idx < 2 ? 'sawtooth' : 'triangle';
+      osc.frequency.value = f;
+      osc.detune.value = idx % 2 === 0 ? -4 : 4;
+
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = idx < 2 ? 320 : 680;
+
+      const g = this.ctx.createGain();
+      g.gain.value = idx < 2 ? 0.15 : 0.065;
+
+      const lfo = this.ctx.createOscillator();
+      lfo.frequency.value = 0.09 + idx * 0.035;
+      const lfoGain = this.ctx.createGain();
+      lfoGain.gain.value = g.gain.value * 0.35;
+      lfo.connect(lfoGain);
+      lfoGain.connect(g.gain);
+
+      osc.connect(lp);
+      lp.connect(g);
+      g.connect(this.procMusicBus);
+      osc.start(now);
+      lfo.start(now);
+      return osc;
+    });
+  }
+
+  _detectTransientOnset(audioBuffer) {
+    const ch = audioBuffer.getChannelData(0);
+    let peak = 0;
+    const scanLen = Math.min(ch.length, Math.floor(audioBuffer.sampleRate * 0.4));
+    for (let i = 0; i < scanLen; i++) {
+      const a = Math.abs(ch[i]);
+      if (a > peak) peak = a;
+    }
+    if (peak < 0.001) return 0;
+    const thresh = peak * 0.10;
+    for (let i = 0; i < scanLen; i++) {
+      if (Math.abs(ch[i]) >= thresh) {
+        return Math.max(0, i / audioBuffer.sampleRate - 0.004);
+      }
+    }
+    return 0;
+  }
+
+  _activateLoopingBuffer(id, audioBuffer) {
+    if (!this.ctx) return;
+    const src = this.ctx.createBufferSource();
+    src.buffer = audioBuffer;
+    src.loop = true;
+    const g = this.ctx.createGain();
+    g.gain.value = 0.0001;
+
+    if (id === 'music_nordic') {
+      src.connect(g);
+      g.connect(this.musicGain);
+      src.start();
+      const now = this.ctx.currentTime;
+      g.gain.setTargetAtTime(0.95, now, 0.5);
+      if (this.procMusicBus) {
+        this.procMusicBus.gain.setTargetAtTime(0.0, now, 0.5);
+      }
+    } else {
+      src.connect(g);
+      g.connect(this.ambBus);
+      src.start();
+    }
+    this.activeLoops.set(id, { src, gain: g });
+  }
+
+  async _decodeStaticAssets() {
+    this._emitStatus('loading');
+    await this._prefetchPromise;
+
+    let loadedCount = 0;
+    for (const item of STATIC_AUDIO_MANIFEST) {
+      try {
+        let rawBuf = this.rawPreloaded.get(item.id);
+        if (!rawBuf) {
+          const res = await fetch(this._resolveAssetUrl(item.url));
+          if (res.ok) rawBuf = await res.arrayBuffer();
+        }
+        if (rawBuf && rawBuf.byteLength > 256 && this.ctx) {
+          const decoded = await this.ctx.decodeAudioData(rawBuf.slice(0));
+          const onset = item.kind === 'sfx' && !item.loop ? this._detectTransientOnset(decoded) : 0;
+          this.buffers.set(item.id, { buffer: decoded, onset });
+          loadedCount++;
+
+          if (item.loop) {
+            this._activateLoopingBuffer(item.id, decoded);
+          }
+        }
+      } catch (err) {
+        console.warn(`[Audio] Fallback active for ${item.id}:`, err?.message || err);
+      }
+    }
+
+    this._emitStatus(loadedCount > 0 ? 'ready' : 'synth');
+  }
+
+  playHoofbeat(surfaceType, speedNorm, isLead) {
+    if (!this.unlocked || !this.ctx || this.muted) return;
+
+    const id =
+      surfaceType === 'water' ? 'hoof_water' :
+      surfaceType === 'snow' ? 'hoof_snow' :
+      surfaceType === 'mud' ? 'hoof_mud' : 'hoof_gravel';
+
+    const vol = clamp(0.24 + speedNorm * 0.48 + (isLead ? 0.08 : 0), 0.15, 0.88);
+    const pitch = (isLead ? 1.03 : 0.96) + (Math.random() - 0.5) * 0.11;
+
+    const entry = this.buffers.get(id);
+    if (entry) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = entry.buffer;
+      src.playbackRate.value = pitch;
+      const g = this.ctx.createGain();
+      g.gain.value = vol;
+      src.connect(g);
+      g.connect(this.sfxBus);
+      src.start(this.ctx.currentTime, entry.onset);
+      return;
+    }
+
+    this._synthHoof(surfaceType, vol, pitch);
+  }
+
+  _synthHoof(surfaceType, vol, pitch) {
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const og = this.ctx.createGain();
+    osc.type = 'triangle';
+    const baseF = (surfaceType === 'mud' ? 95 : surfaceType === 'snow' ? 115 : 142) * pitch;
+    osc.frequency.setValueAtTime(baseF, now);
+    osc.frequency.exponentialRampToValueAtTime(36, now + 0.075);
+    og.gain.setValueAtTime(vol * 0.65, now);
+    og.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
+    osc.connect(og);
+    og.connect(this.sfxBus);
+    osc.start(now);
+    osc.stop(now + 0.09);
+
+    const nSrc = this.ctx.createBufferSource();
+    nSrc.buffer = this.pinkNoiseBuffer;
+    const flt = this.ctx.createBiquadFilter();
+    const ng = this.ctx.createGain();
+
+    if (surfaceType === 'water') {
+      flt.type = 'bandpass';
+      flt.frequency.setValueAtTime(1650 * pitch, now);
+      flt.Q.value = 1.4;
+      ng.gain.setValueAtTime(vol * 0.85, now);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
+    } else if (surfaceType === 'snow') {
+      flt.type = 'bandpass';
+      flt.frequency.setValueAtTime(2400 * pitch, now);
+      flt.Q.value = 0.9;
+      ng.gain.setValueAtTime(vol * 0.55, now);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+    } else if (surfaceType === 'mud') {
+      flt.type = 'bandpass';
+      flt.frequency.setValueAtTime(680 * pitch, now);
+      flt.Q.value = 2.6;
+      ng.gain.setValueAtTime(vol * 0.6, now);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+    } else {
+      flt.type = 'highpass';
+      flt.frequency.setValueAtTime(1150 * pitch, now);
+      ng.gain.setValueAtTime(vol * 0.52, now);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+    }
+
+    nSrc.connect(flt);
+    flt.connect(ng);
+    ng.connect(this.sfxBus);
+    nSrc.start(now, Math.random() * 0.8);
+    nSrc.stop(now + 0.22);
+  }
+
+  playOneShot(id, volume = 0.75, rate = 1.0) {
+    if (!this.unlocked || !this.ctx || this.muted) return;
+    const entry = this.buffers.get(id);
+    if (entry) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = entry.buffer;
+      src.playbackRate.value = rate;
+      const g = this.ctx.createGain();
+      g.gain.value = volume;
+      src.connect(g);
+      g.connect(this.sfxBus);
+      src.start(this.ctx.currentTime, entry.onset);
+      return;
+    }
+
+    const now = this.ctx.currentTime;
+    if (id === 'land_thud' || id === 'stumble_impact') {
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(id === 'stumble_impact' ? 110 : 78, now);
+      osc.frequency.exponentialRampToValueAtTime(24, now + 0.26);
+      g.gain.setValueAtTime(volume * 0.95, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+      osc.connect(g);
+      g.connect(this.sfxBus);
+      osc.start(now);
+      osc.stop(now + 0.3);
+    } else if (id === 'jump_exertion' || id === 'horse_snort') {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.pinkNoiseBuffer;
+      const flt = this.ctx.createBiquadFilter();
+      flt.type = 'bandpass';
+      flt.frequency.setValueAtTime(id === 'horse_snort' ? 520 : 380, now);
+      flt.frequency.exponentialRampToValueAtTime(220, now + 0.32);
+      flt.Q.value = 2.2;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.01, now);
+      g.gain.linearRampToValueAtTime(volume * 0.55, now + 0.05);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+      src.connect(flt);
+      flt.connect(g);
+      g.connect(this.sfxBus);
+      src.start(now, Math.random() * 0.5);
+      src.stop(now + 0.38);
+    }
+  }
+
+  update(dt, speed, maxSprintSpeed, isSprinting, biomeWeights, nightFactor) {
+    if (!this.unlocked || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const speedRatio = clamp(speed / maxSprintSpeed, 0, 1);
+
+    const forestWt = clamp((biomeWeights.w0 + biomeWeights.w1 * 0.65) * (1.0 - nightFactor * 0.55), 0, 1);
+    const highlandWt = clamp(biomeWeights.w1 * 0.35 + biomeWeights.w2 + biomeWeights.w3, 0, 1);
+    const nightWt = clamp(nightFactor * (1.0 - biomeWeights.w3 * 0.4), 0, 1);
+
+    const setLoopGain = (id, target) => {
+      const l = this.activeLoops.get(id);
+      if (l) l.gain.gain.setTargetAtTime(target, now, 0.35);
+      return Boolean(l);
+    };
+
+    const hasSpruce = setLoopGain('amb_spruce', forestWt * 0.65);
+    const hasHighland = setLoopGain('amb_highland', highlandWt * 0.72 + speedRatio * 0.25);
+    setLoopGain('amb_night', nightWt * 0.68);
+
+    if (this.procSpruceWind) {
+      const pForest = hasSpruce ? speedRatio * 0.08 : forestWt * 0.22 + speedRatio * 0.08;
+      this.procSpruceWind.gain.gain.setTargetAtTime(pForest, now, 0.2);
+      this.procSpruceWind.flt.frequency.setTargetAtTime(450 + speed * 22, now, 0.2);
+    }
+    if (this.procHighlandWind) {
+      const pHigh = hasHighland ? speedRatio * 0.14 : highlandWt * 0.26 + speedRatio * 0.16;
+      this.procHighlandWind.gain.gain.setTargetAtTime(pHigh, now, 0.2);
+      this.procHighlandWind.flt.frequency.setTargetAtTime(260 + speed * 16, now, 0.2);
+    }
+
+    const nightMellow = lerp(1.0, 0.68, nightFactor);
+    const targetCutoff = (750 + Math.pow(speedRatio, 1.25) * 6800 + (isSprinting ? 5500 : 0)) * nightMellow;
+    const targetMusicVol = lerp(0.32, 0.64, speedRatio) + (isSprinting ? 0.12 : 0);
+    const targetBassGain = isSprinting ? 5.5 : speedRatio * 2.5;
+
+    this.musicFilter.frequency.setTargetAtTime(clamp(targetCutoff, 520, 16000), now, 0.25);
+    this.musicGain.gain.setTargetAtTime(targetMusicVol, now, 0.35);
+    this.musicBassBoost.gain.setTargetAtTime(targetBassGain, now, 0.2);
+
+    if (!this.activeLoops.has('music_nordic') && speed > 4.0 && !this.muted) {
+      this.synthDrumTimer -= dt * (0.9 + speedRatio * 1.6);
+      if (this.synthDrumTimer <= 0) {
+        this.synthDrumTimer = 0.5;
+        const dOsc = this.ctx.createOscillator();
+        const dg = this.ctx.createGain();
+        dOsc.type = 'sine';
+        dOsc.frequency.setValueAtTime(84, now);
+        dOsc.frequency.exponentialRampToValueAtTime(41, now + 0.16);
+        dg.gain.setValueAtTime(0.08 + speedRatio * 0.12, now);
+        dg.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+        dOsc.connect(dg);
+        dg.connect(this.procMusicBus);
+        dOsc.start(now);
+        dOsc.stop(now + 0.21);
+      }
+    }
+
+    if (speed > 11.0) {
+      this.snortCooldown -= dt;
+      if (this.snortCooldown <= 0) {
+        this.snortCooldown = 7.5 + Math.random() * 8.5;
+        this.playOneShot('horse_snort', 0.42 + speedRatio * 0.2, 0.94 + Math.random() * 0.12);
+      }
+    }
+  }
+}

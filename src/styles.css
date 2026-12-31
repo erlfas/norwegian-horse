@@ -1,0 +1,422 @@
+:root {
+  --hud-bg: rgba(11, 16, 23, 0.56);
+  --hud-border: rgba(226, 234, 242, 0.14);
+  --hud-text: #eef3f7;
+  --hud-muted: rgba(218, 228, 238, 0.64);
+  --accent-amber: #eba044;
+  --accent-sprint: #ffbe5c;
+  --accent-ice: #9ec5e6;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #070b11;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  color: var(--hud-text);
+}
+
+#game-canvas-container {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Ultra-clean Minimalist Nordic HUD */
+#hud {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 10;
+  padding: 22px 26px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  transition: opacity 0.5s ease;
+}
+
+.hud-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.hud-row.bottom {
+  align-items: flex-end;
+}
+
+.hud-pill {
+  background: var(--hud-bg);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid var(--hud-border);
+  border-radius: 10px;
+  padding: 9px 14px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+}
+
+/* Top-left Distance & Altitude */
+.telemetry-block {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+}
+
+.dist-value {
+  font-size: 1.25rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  font-variant-numeric: tabular-nums;
+}
+
+.dist-unit {
+  font-size: 0.75rem;
+  color: var(--hud-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  margin-left: 3px;
+}
+
+.elev-readout {
+  font-size: 0.76rem;
+  color: var(--hud-muted);
+  letter-spacing: 0.06em;
+  font-variant-numeric: tabular-nums;
+  border-left: 1px solid var(--hud-border);
+  padding-left: 12px;
+}
+
+/* Top-right Time of Day & Mute Toggle */
+.top-right-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  pointer-events: auto;
+}
+
+.time-pill {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 0.78rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+.time-pill:hover, .audio-btn:hover {
+  border-color: rgba(235, 160, 68, 0.45);
+  background: rgba(18, 25, 36, 0.74);
+}
+
+.celestial-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #f5b95f;
+  box-shadow: 0 0 8px #f5b95f;
+  transition: background 0.4s ease, box-shadow 0.4s ease;
+}
+
+.audio-btn {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  color: var(--hud-text);
+  font-size: 0.76rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  outline: none;
+  transition: border-color 0.2s ease, background 0.2s ease, opacity 0.2s ease;
+}
+
+.audio-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #68d391;
+  opacity: 0.85;
+}
+
+.audio-status-dot.loading {
+  background: #eba044;
+  animation: pulseDot 1.2s infinite ease-in-out;
+}
+
+.audio-status-dot.muted {
+  background: #e56b6b;
+}
+
+@keyframes pulseDot {
+  0%, 100% { opacity: 0.35; transform: scale(0.9); }
+  50% { opacity: 1; transform: scale(1.2); }
+}
+
+/* Center Biome Fade-in Banner */
+#biome-banner {
+  position: fixed;
+  top: 14%;
+  left: 50%;
+  transform: translate(-50%, -8px);
+  text-align: center;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 1.3s ease, transform 1.3s cubic-bezier(0.22, 1, 0.36, 1);
+  z-index: 12;
+}
+
+#biome-banner.visible {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.biome-kicker {
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.34em;
+  color: rgba(235, 195, 136, 0.85);
+  margin-bottom: 6px;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.7);
+}
+
+.biome-title {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: clamp(1.35rem, 2.5vw, 2.05rem);
+  font-weight: 400;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: #f6f8fa;
+  text-shadow: 0 4px 22px rgba(0, 0, 0, 0.85);
+}
+
+.biome-rule {
+  width: 96px;
+  height: 1px;
+  margin: 10px auto 0;
+  background: linear-gradient(90deg, transparent, rgba(235, 178, 106, 0.75), transparent);
+}
+
+/* Bottom-left Pace, Speed & Stamina */
+.pace-panel {
+  min-width: 220px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pace-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 14px;
+}
+
+.pace-label {
+  font-size: 0.82rem;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--hud-text);
+  transition: color 0.2s ease;
+}
+
+.pace-label.sprinting {
+  color: var(--accent-sprint);
+  text-shadow: 0 0 12px rgba(255, 190, 92, 0.55);
+}
+
+.speed-readout {
+  font-size: 0.82rem;
+  color: var(--hud-muted);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+}
+
+.pace-pips {
+  display: flex;
+  gap: 4px;
+}
+
+.pace-pip {
+  flex: 1;
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.14);
+  transition: background 0.22s ease, box-shadow 0.22s ease;
+}
+
+.pace-pip.active {
+  background: #dce8f2;
+}
+
+.pace-pip.sprint-active {
+  background: var(--accent-sprint);
+  box-shadow: 0 0 8px rgba(255, 190, 92, 0.7);
+}
+
+.stamina-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.stamina-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.64rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--hud-muted);
+}
+
+.stamina-track {
+  width: 100%;
+  height: 5px;
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.stamina-fill {
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(90deg, #c97b2c, #f2b75e);
+  border-radius: 3px;
+  transform-origin: left center;
+  transition: background 0.25s ease;
+}
+
+.stamina-fill.depleted {
+  background: linear-gradient(90deg, #9e3a33, #e06358);
+}
+
+/* Bottom-right Subtle Controls Legend */
+.controls-hint {
+  font-size: 0.7rem;
+  color: var(--hud-muted);
+  letter-spacing: 0.06em;
+  transition: opacity 1.2s ease;
+  line-height: 1.5;
+  text-align: right;
+}
+
+.controls-hint kbd {
+  display: inline-block;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  font-family: inherit;
+  font-size: 0.66rem;
+  color: #eef3f7;
+  margin: 0 1px;
+}
+
+/* Sleek Title / Start Prompt Overlay */
+#start-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at center, rgba(8, 13, 20, 0.22) 0%, rgba(5, 8, 14, 0.68) 100%);
+  transition: opacity 0.65s ease, visibility 0.65s ease;
+  cursor: pointer;
+}
+
+#start-overlay.hidden {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.title-card {
+  text-align: center;
+  padding: 32px 44px;
+  border-radius: 16px;
+  background: rgba(9, 14, 21, 0.52);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(235, 240, 248, 0.15);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+  max-width: 540px;
+}
+
+.title-sub {
+  font-size: 0.72rem;
+  letter-spacing: 0.36em;
+  text-transform: uppercase;
+  color: #e8ad5e;
+  margin-bottom: 10px;
+}
+
+.title-main {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: clamp(2rem, 4vw, 2.9rem);
+  font-weight: 400;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: #f7f9fb;
+  margin-bottom: 12px;
+}
+
+.title-desc {
+  font-size: 0.86rem;
+  color: rgba(226, 234, 242, 0.78);
+  line-height: 1.6;
+  margin-bottom: 24px;
+}
+
+.start-cta {
+  display: inline-block;
+  padding: 11px 28px;
+  border-radius: 999px;
+  background: rgba(235, 160, 68, 0.18);
+  border: 1px solid rgba(235, 160, 68, 0.58);
+  color: #fbe5c4;
+  font-size: 0.78rem;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  transition: transform 0.2s ease, background 0.2s ease;
+}
+
+.title-card:hover .start-cta {
+  background: rgba(235, 160, 68, 0.3);
+  transform: translateY(-1px);
+}
+
+.title-keys {
+  margin-top: 20px;
+  font-size: 0.72rem;
+  color: rgba(210, 222, 234, 0.62);
+  letter-spacing: 0.05em;
+}
+
+@media (max-width: 680px) {
+  #hud { padding: 14px 16px; }
+  .controls-hint { display: none; }
+  .pace-panel { min-width: 180px; }
+}
