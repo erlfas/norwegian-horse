@@ -201,6 +201,55 @@ export function createNordicPropAssets(textures, sharedUniforms) {
   const beaconOrbGeo = new THREE.OctahedronGeometry(0.26, 1);
   beaconOrbGeo.scale(0.85, 1.35, 0.85);
 
+  // 10. Norwegian Fjellstue Mountain Lodge Checkpoint Portal & Twin Stone Braziers
+  const gateParts = [];
+  for (const side of [-1, 1]) {
+    const px = side * 4.25;
+    // Stacked stone plinth base
+    const plinth = new THREE.DodecahedronGeometry(0.72, 0);
+    plinth.scale(1.25, 0.62, 1.25);
+    plinth.translate(px, 0.32, 0);
+    gateParts.push(plinth);
+
+    // Carved Norway timber portal column
+    const colPost = new THREE.CylinderGeometry(0.23, 0.30, 5.2, 8);
+    colPost.translate(px, 2.75, 0);
+    gateParts.push(colPost);
+
+    // Angled knee brace supporting overhead crossbeam
+    const brace = new THREE.BoxGeometry(1.85, 0.22, 0.22);
+    brace.rotateZ(side * 0.56);
+    brace.translate(side * 3.45, 4.35, 0);
+    gateParts.push(brace);
+
+    // Roadside stone fire-brazier pedestal flanking the portal approach
+    const brazierBase = new THREE.CylinderGeometry(0.46, 0.58, 1.05, 7);
+    brazierBase.translate(side * 4.75, 0.52, 1.15);
+    gateParts.push(brazierBase);
+  }
+
+  // Main horizontal carved timber lintel tie-beam
+  const lintel = new THREE.BoxGeometry(9.6, 0.34, 0.44);
+  lintel.translate(0, 5.05, 0);
+  gateParts.push(lintel);
+
+  // Peaked stave-style gable roof rafters meeting above trail center
+  for (const side of [-1, 1]) {
+    const rafter = new THREE.BoxGeometry(5.35, 0.24, 1.28);
+    rafter.rotateZ(-side * 0.25);
+    rafter.translate(side * 2.45, 5.72, 0);
+    gateParts.push(rafter);
+  }
+
+  // Central carved ridge finial spire
+  const finial = new THREE.CylinderGeometry(0.06, 0.16, 1.15, 6);
+  finial.translate(0, 6.55, 0);
+  gateParts.push(finial);
+
+  const fjellstueGateGeo = BufferGeometryUtils.mergeGeometries(
+    gateParts.map((g) => (g.index ? g.toNonIndexed() : g))
+  );
+
   const mats = {
     spruceTrunk: new THREE.MeshStandardMaterial({
       map: textures.spruceBark,
@@ -282,6 +331,7 @@ export function createNordicPropAssets(textures, sharedUniforms) {
       forkSignpostGeo,
       timberRampGeo,
       beaconOrbGeo,
+      fjellstueGateGeo,
       waterPlaneGeo
     },
     mats

@@ -555,10 +555,18 @@ export class HorseAndRiderRig {
     }
     this._pBit = new THREE.Vector3();
     this._pHand = new THREE.Vector3();
+    this._offsets = { HL: 0, HR: 0, FL: 0, FR: 0 };
+    this._legKeys = ['HL', 'HR', 'FL', 'FR'];
+    this._contactsOut = [];
+    this._contactPool = [
+      { key: 'HL', isLead: false, worldPos: new THREE.Vector3() },
+      { key: 'HR', isLead: false, worldPos: new THREE.Vector3() },
+      { key: 'FL', isLead: false, worldPos: new THREE.Vector3() },
+      { key: 'FR', isLead: true, worldPos: new THREE.Vector3() }
+    ];
   }
 
   _updateReins(elapsed, speedRatio) {
-    this.root.updateMatrixWorld(true);
     for (let s = 0; s < 2; s++) {
       this.bitAnchors[s].getWorldPosition(this._pBit);
       this.riderHands[s].getWorldPosition(this._pHand);
@@ -582,7 +590,8 @@ export class HorseAndRiderRig {
   update(dt, elapsed, state, nightLightFactor) {
     const {
       x, y, z, heading, speed, maxSprintSpeed,
-      turnRate, isAirborne, airVelY, terrainPitch, stumbleShock, isSprinting
+      turnRate, isAirborne, airVelY, terrainPitch, stumbleShock, isSprinting,
+      crosswind = 0
     } = state;
 
     this.root.position.set(x, y, z);
@@ -598,14 +607,14 @@ export class HorseAndRiderRig {
     }
 
     const gallopBlend = smoothstep(7.5, 13.5, speed);
-    const offsets = {
-      HL: lerp(0.00, 0.04, gallopBlend),
-      HR: lerp(0.50, 0.19, gallopBlend),
-      FL: lerp(0.52, 0.41, gallopBlend),
-      FR: lerp(0.02, 0.55, gallopBlend)
-    };
+    const offsets = this._offsets;
+    offsets.HL = lerp(0.00, 0.04, gallopBlend);
+    offsets.HR = lerp(0.50, 0.19, gallopBlend);
+    offsets.FL = lerp(0.52, 0.41, gallopBlend);
+    offsets.FR = lerp(0.02, 0.55, gallopBlend);
 
-    const hoofContacts = [];
+    const hoofContacts = this._contactsOut;
+    hoofContacts.length = 0;
     const p = this.stridePhase;
     const twoPi = Math.PI * 2.0;
 
@@ -653,13 +662,18 @@ export class HorseAndRiderRig {
     for (let i = 0; i < this.maneTufts.length; i++) {
       const tuft = this.maneTufts[i];
       const wave = Math.sin(elapsed * (6.0 + speed * 0.55) - i * 0.65);
-      tuft.rotation.z = 0.25 + clamp(speedNorm, 0, 1.2) * 0.55 + wave * (0.06 + speedNorm * 0.18) + targetRoll * 0.6;
+      tuft.rotation.z =
+        0.25 +
+        clamp(speedNorm, 0, 1.2) * 0.55 +
+        wave * (0.06 + speedNorm * 0.18) +
+        targetRoll * 0.6 +
+        crosswind * 0.36;
       tuft.rotation.x = clamp(speedNorm, 0, 1.2) * 0.32 + wave * 0.09;
     }
 
     const tailLift = lerp(0.22, 1.18, clamp(speedNorm, 0, 1.15)) + Math.max(0, vertBounce) * 1.4;
     this.tailPivot.rotation.x = -tailLift;
-    this.tailPivot.rotation.y = -clamp(turnRate * 0.25, -0.35, 0.35);
+    this.tailPivot.rotation.y = -clamp(turnRate * 0.25, -0.35, 0.35) + crosswind * 0.28;
     for (const st of this.tailStrands) {
       const w = Math.sin(elapsed * (5.5 + speed * 0.65) - st.idx * 0.55);
       st.pivot.rotation.x = w * (0.04 + speedNorm * 0.14);
@@ -668,7 +682,8 @@ export class HorseAndRiderRig {
 
     const swingAmp = lerp(0.28, 0.82, clamp(speedNorm, 0, 1.25)) * gaitWeight;
 
-    for (const key of ['HL', 'HR', 'FL', 'FR']) {
+    for (let kIdx = 0; kIdx < 4; kIdx++) {
+      const key = this._legKeys[kIdx];
       const leg = this.legs[key];
       const off = offsets[key];
       const localP = ((p - off) % 1.0 + 1.0) % 1.0;
@@ -727,12 +742,9 @@ export class HorseAndRiderRig {
 
         if (crossed) {
           this.root.updateMatrixWorld(true);
-          leg.contactMarker.getWorldPosition(this._hoofWorldTmp);
-          hoofContacts.push({
-            key,
-            isLead: key === 'FR',
-            worldPos: this._hoofWorldTmp.clone()
-          });
+          const slotContact = this._contactPool[kIdx];
+          leg.contactMarker.getWorldPosition(slotContact.worldPos);
+          hoofContacts.push(slotContact);
         }
       }
     }
@@ -752,7 +764,9 @@ export class HorseAndRiderRig {
     }
 
     const swingX = Math.sin(elapsed * 9.5) * 0.05 * speedNorm - bodyPitchOsc * 0.6;
-    const swingZ = clamp(turnRate * speed * 0.025, -0.38, 0.38) + Math.cos(elapsed * 7.3) * 0.04 * speedNorm;
+    const swingZ =
+      clamp(turnRate * speed * 0.025 + crosswind * 0.26, -0.44, 0.44) +
+      Math.cos(elapsed * 7.3) * 0.04 * speedNorm;
     this.lanternPivot.rotation.x = lerp(this.lanternPivot.rotation.x, swingX, Math.min(1, dt * 10));
     this.lanternPivot.rotation.z = lerp(this.lanternPivot.rotation.z, swingZ, Math.min(1, dt * 10));
 

@@ -40,6 +40,7 @@ export class NordicAudioEngine {
   }
 
   async _prefetchStaticFiles() {
+    if (typeof window === 'undefined' || typeof fetch === 'undefined') return;
     await Promise.all(
       STATIC_AUDIO_MANIFEST.map(async (item) => {
         try {
@@ -178,6 +179,30 @@ export class NordicAudioEngine {
     this.procSpruceWind = makeWindLayer(520, 0.9, 0.18);
     this.procHighlandWind = makeWindLayer(310, 1.8, 0.04);
 
+    // Stereo-panned directional Blizzard Crosswind Howl bus
+    {
+      const bSrc = this.ctx.createBufferSource();
+      bSrc.buffer = this.pinkNoiseBuffer;
+      bSrc.loop = true;
+      const bFlt = this.ctx.createBiquadFilter();
+      bFlt.type = 'bandpass';
+      bFlt.frequency.value = 540;
+      bFlt.Q.value = 2.8;
+      const bGain = this.ctx.createGain();
+      bGain.gain.value = 0.0;
+      const bPan = typeof this.ctx.createStereoPanner === 'function' ? this.ctx.createStereoPanner() : null;
+      bSrc.connect(bFlt);
+      bFlt.connect(bGain);
+      if (bPan) {
+        bGain.connect(bPan);
+        bPan.connect(this.ambBus);
+      } else {
+        bGain.connect(this.ambBus);
+      }
+      bSrc.start(now);
+      this.procBlizzardWind = { src: bSrc, flt: bFlt, gain: bGain, pan: bPan };
+    }
+
     this.procMusicBus = this.ctx.createGain();
     this.procMusicBus.gain.value = 0.30;
     this.procMusicBus.connect(this.musicGain);
@@ -295,6 +320,22 @@ export class NordicAudioEngine {
 
     const vol = clamp(0.24 + speedNorm * 0.48 + (isLead ? 0.08 : 0), 0.15, 0.88);
     const pitch = (isLead ? 1.03 : 0.96) + (Math.random() - 0.5) * 0.11;
+
+    // Layer crisp crystalline ice-clink transient when galloping across Frozen Alpine Black Ice!
+    if (surfaceType === 'ice') {
+      const now = this.ctx.currentTime;
+      const iceOsc = this.ctx.createOscillator();
+      const iceG = this.ctx.createGain();
+      iceOsc.type = 'triangle';
+      iceOsc.frequency.setValueAtTime(2480 * pitch, now);
+      iceOsc.frequency.exponentialRampToValueAtTime(1420 * pitch, now + 0.055);
+      iceG.gain.setValueAtTime(vol * 0.24, now);
+      iceG.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
+      iceOsc.connect(iceG);
+      iceG.connect(this.sfxBus);
+      iceOsc.start(now);
+      iceOsc.stop(now + 0.07);
+    }
 
     const entry = this.buffers.get(id);
     if (entry) {
@@ -446,7 +487,176 @@ export class NordicAudioEngine {
     }
   }
 
-  update(dt, speed, maxSprintSpeed, isSprinting, biomeWeights, nightFactor, chaseIntensity = 0) {
+  // Stereo-panned Doppler wind-whoosh + rising pentatonic harmonic tick on high-speed near-misses
+  playNearMissWhoosh(closeness = 0.5, multiplier = 2, side = 0) {
+    if (!this.unlocked || !this.ctx || this.muted) return;
+    const now = this.ctx.currentTime;
+
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.pinkNoiseBuffer;
+
+    const flt = this.ctx.createBiquadFilter();
+    flt.type = 'bandpass';
+    const peakFreq = 1150 + closeness * 650;
+    flt.frequency.setValueAtTime(310, now);
+    flt.frequency.exponentialRampToValueAtTime(peakFreq, now + 0.085);
+    flt.frequency.exponentialRampToValueAtTime(220, now + 0.25);
+    flt.Q.value = 1.8;
+
+    const g = this.ctx.createGain();
+    const vol = clamp(0.26 + closeness * 0.24, 0.2, 0.55);
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(vol, now + 0.075);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+
+    src.connect(flt);
+    flt.connect(g);
+
+    if (typeof this.ctx.createStereoPanner === 'function') {
+      const panner = this.ctx.createStereoPanner();
+      panner.pan.setValueAtTime(clamp(side * 0.6, -0.75, 0.75), now);
+      g.connect(panner);
+      panner.connect(this.sfxBus);
+    } else {
+      g.connect(this.sfxBus);
+    }
+
+    src.start(now, Math.random() * 0.6);
+    src.stop(now + 0.28);
+
+    // Subtle rising Nordic harmonic pluck scaled by Flow Multiplier (x2..x5)
+    const ladder = [1.0, 1.125, 1.25, 1.5, 1.667];
+    const ratio = ladder[clamp(multiplier - 1, 0, ladder.length - 1)];
+    const osc = this.ctx.createOscillator();
+    const og = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(587.33 * ratio, now + 0.03);
+    og.gain.setValueAtTime(0.001, now + 0.03);
+    og.gain.linearRampToValueAtTime(0.11, now + 0.05);
+    og.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    osc.connect(og);
+    og.connect(this.sfxBus);
+    osc.start(now + 0.03);
+    osc.stop(now + 0.26);
+  }
+
+  // Resonant D-Dorian harmonic swell for Perfect/Clean Leap landings or muted drop on Flow Break
+  playSkillChime(kind = 'perfect', multiplier = 2) {
+    if (!this.unlocked || !this.ctx || this.muted) return;
+    const now = this.ctx.currentTime;
+
+    if (kind === 'broken') {
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(175, now);
+      osc.frequency.exponentialRampToValueAtTime(88, now + 0.28);
+      g.gain.setValueAtTime(0.22, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+      osc.connect(g);
+      g.connect(this.sfxBus);
+      osc.start(now);
+      osc.stop(now + 0.32);
+      return;
+    }
+
+    const pitchLift = 1.0 + clamp(multiplier - 2, 0, 3) * 0.06;
+    const notes =
+      kind === 'perfect'
+        ? [587.33 * pitchLift, 880.0 * pitchLift, 1318.51 * pitchLift] // D5 + A5 + E6 fifth/ninth shimmer
+        : [587.33 * pitchLift, 880.0 * pitchLift];                     // D5 + A5 clean fifth
+
+    notes.forEach((freq, idx) => {
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = idx === 2 ? 'sine' : 'triangle';
+      const t0 = now + idx * 0.028;
+      osc.frequency.setValueAtTime(freq, t0);
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(idx === 2 ? 0.09 : 0.13, t0 + 0.025);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + (kind === 'perfect' ? 0.46 : 0.32));
+      osc.connect(g);
+      g.connect(this.sfxBus);
+      osc.start(t0);
+      osc.stop(t0 + 0.5);
+    });
+  }
+
+  // Majestic Nordic Bronze/Birch Lur Horn Call on passing a Fjellstue Mountain Lodge Gate
+  playFjellstueHorn(tier = 1) {
+    if (!this.unlocked || !this.ctx || this.muted) return;
+    const now = this.ctx.currentTime;
+    const lift = 1.0 + Math.min(tier - 2, 4) * 0.025;
+    // Heroic Nordic D-fifth-octave Lur motif: D3 -> A3 -> D4
+    const call = [
+      { f: 146.83 * lift, t: 0.0, d: 0.34, v: 0.18 },
+      { f: 220.00 * lift, t: 0.16, d: 0.42, v: 0.21 },
+      { f: 293.66 * lift, t: 0.34, d: 0.85, v: 0.24 }
+    ];
+
+    for (const note of call) {
+      const osc = this.ctx.createOscillator();
+      const sub = this.ctx.createOscillator();
+      const flt = this.ctx.createBiquadFilter();
+      const g = this.ctx.createGain();
+
+      osc.type = 'sawtooth';
+      sub.type = 'triangle';
+      const t0 = now + note.t;
+      osc.frequency.setValueAtTime(note.f * 0.985, t0);
+      osc.frequency.exponentialRampToValueAtTime(note.f, t0 + 0.06);
+      sub.frequency.setValueAtTime(note.f, t0);
+
+      flt.type = 'lowpass';
+      flt.frequency.setValueAtTime(420, t0);
+      flt.frequency.exponentialRampToValueAtTime(1280, t0 + note.d * 0.45);
+      flt.frequency.exponentialRampToValueAtTime(520, t0 + note.d);
+      flt.Q.value = 2.4;
+
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(note.v, t0 + 0.065);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + note.d);
+
+      osc.connect(flt);
+      sub.connect(flt);
+      flt.connect(g);
+      g.connect(this.sfxBus);
+
+      osc.start(t0);
+      sub.start(t0);
+      osc.stop(t0 + note.d + 0.04);
+      sub.stop(t0 + note.d + 0.04);
+    }
+  }
+
+  // Subtle muffled Nordic frame-drum heartbeat pulse when Courier Clock <= 10s
+  playUrgentPulse(critical = false) {
+    if (!this.unlocked || !this.ctx || this.muted) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(critical ? 104 : 86, now);
+    osc.frequency.exponentialRampToValueAtTime(42, now + 0.14);
+    g.gain.setValueAtTime(critical ? 0.24 : 0.15, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    osc.connect(g);
+    g.connect(this.sfxBus);
+    osc.start(now);
+    osc.stop(now + 0.18);
+  }
+
+  update(
+    dt,
+    speed,
+    maxSprintSpeed,
+    isSprinting,
+    biomeWeights,
+    nightFactor,
+    chaseIntensity = 0,
+    blizzardGust = 0,
+    windSign = 1
+  ) {
     if (!this.unlocked || !this.ctx) return;
     const now = this.ctx.currentTime;
     const speedRatio = clamp(speed / maxSprintSpeed, 0, 1);
@@ -474,6 +684,14 @@ export class NordicAudioEngine {
       const pHigh = hasHighland ? speedRatio * 0.14 : highlandWt * 0.26 + speedRatio * 0.16;
       this.procHighlandWind.gain.gain.setTargetAtTime(pHigh, now, 0.2);
       this.procHighlandWind.flt.frequency.setTargetAtTime(260 + speed * 16, now, 0.2);
+    }
+    if (this.procBlizzardWind) {
+      const stormGain = clamp(blizzardGust * 0.44, 0, 0.48);
+      this.procBlizzardWind.gain.gain.setTargetAtTime(stormGain, now, 0.18);
+      this.procBlizzardWind.flt.frequency.setTargetAtTime(420 + blizzardGust * 480 + speed * 10, now, 0.18);
+      if (this.procBlizzardWind.pan) {
+        this.procBlizzardWind.pan.pan.setTargetAtTime(clamp(windSign * 0.55, -0.8, 0.8), now, 0.25);
+      }
     }
 
     const nightMellow = lerp(1.0, 0.68, nightFactor * (1.0 - chaseIntensity * 0.75));

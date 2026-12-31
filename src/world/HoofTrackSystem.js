@@ -95,7 +95,9 @@ export class HoofTrackSystem {
 
     this.mesh.setMatrixAt(idx, this._dummy.matrix);
 
-    if (surfaceType === 'snow') {
+    if (surfaceType === 'ice') {
+      this._col.setHex(0xd4eeff);
+    } else if (surfaceType === 'snow') {
       this._col.setHex(0x4c6682);
     } else if (surfaceType === 'water') {
       this._col.setHex(0xaecbe0);
@@ -114,5 +116,16 @@ export class HoofTrackSystem {
 
   update(elapsed) {
     this.uNow.value = elapsed;
+  }
+
+  reset() {
+    this.cursor = 0;
+    this.ages.fill(-999);
+    const zeroM = new THREE.Matrix4().makeScale(0, 0, 0);
+    for (let i = 0; i < this.maxTracks; i++) {
+      this.mesh.setMatrixAt(i, zeroM);
+    }
+    this.mesh.geometry.attributes.aSpawnTime.needsUpdate = true;
+    this.mesh.instanceMatrix.needsUpdate = true;
   }
 }

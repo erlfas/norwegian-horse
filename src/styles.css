@@ -155,11 +155,153 @@ canvas {
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
 }
 
-/* Top-left Distance & Altitude */
+/* Top-left Distance, Altitude & Fjellstue Courier Stack */
+.top-left-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 7px;
+}
+
 .telemetry-block {
   display: flex;
   align-items: baseline;
   gap: 12px;
+}
+
+.courier-pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transition: border-color 0.25s ease, box-shadow 0.25s ease, background 0.25s ease;
+}
+
+.courier-pill.urgent {
+  border-color: rgba(245, 168, 66, 0.75);
+  box-shadow: 0 8px 22px rgba(205, 118, 28, 0.28);
+}
+
+.courier-pill.critical {
+  border-color: rgba(248, 92, 76, 0.88);
+  background: rgba(34, 14, 16, 0.82);
+  box-shadow: 0 8px 24px rgba(196, 38, 28, 0.42);
+}
+
+.courier-pill.damaged {
+  border-color: rgba(252, 98, 82, 0.92);
+}
+
+.courier-clock {
+  font-weight: 700;
+  font-size: 0.82rem;
+  color: #fbe9c8;
+  letter-spacing: 0.05em;
+}
+
+.courier-pill.urgent .courier-clock {
+  color: #ffbe5c;
+}
+
+.courier-pill.critical .courier-clock {
+  color: #ff7362;
+  animation: pulseDot 0.6s infinite ease-in-out;
+}
+
+.courier-next {
+  color: rgba(226, 236, 246, 0.88);
+  font-weight: 500;
+}
+
+.courier-tier {
+  color: #9be7ff;
+  font-weight: 600;
+  text-transform: uppercase;
+  font-size: 0.66rem;
+  letter-spacing: 0.09em;
+}
+
+.courier-sep {
+  color: rgba(255, 255, 255, 0.24);
+}
+
+.stability-pips {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.stab-pip {
+  font-size: 0.68rem;
+  color: rgba(255, 255, 255, 0.18);
+  transition: color 0.2s ease, transform 0.2s ease, text-shadow 0.2s ease;
+}
+
+.stab-pip.active {
+  color: #f4b95a;
+  text-shadow: 0 0 8px rgba(244, 185, 90, 0.6);
+}
+
+.stab-pip.last-pip.active {
+  color: #ff6e5e;
+  text-shadow: 0 0 10px rgba(255, 92, 74, 0.8);
+}
+
+.weather-pill {
+  display: none;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px;
+  font-size: 0.67rem;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  transition: border-color 0.25s ease, background 0.25s ease;
+}
+
+.weather-pill.visible {
+  display: inline-flex;
+}
+
+.weather-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: #8fd8ff;
+  box-shadow: 0 0 8px #8fd8ff;
+}
+
+.weather-pill.storm {
+  border-color: rgba(158, 214, 255, 0.62);
+  color: #d9f0ff;
+}
+
+.weather-pill.ice {
+  border-color: rgba(132, 232, 255, 0.82);
+  background: rgba(10, 24, 36, 0.78);
+  color: #aef2ff;
+}
+
+.weather-pill.ice .weather-dot {
+  background: #7cf3ff;
+  box-shadow: 0 0 9px #7cf3ff;
+}
+
+.weather-pill.bog {
+  border-color: rgba(232, 168, 82, 0.72);
+  background: rgba(24, 18, 12, 0.78);
+  color: #ffd596;
+}
+
+.weather-pill.bog .weather-dot {
+  background: #f2aa4b;
+  box-shadow: 0 0 8px #f2aa4b;
 }
 
 .dist-value {
@@ -184,6 +326,18 @@ canvas {
   font-variant-numeric: tabular-nums;
   border-left: 1px solid var(--hud-border);
   padding-left: 11px;
+  white-space: nowrap;
+}
+
+.flow-score-readout {
+  font-size: 0.71rem;
+  font-weight: 600;
+  color: #ffd37a;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+  border-left: 1px solid var(--hud-border);
+  padding-left: 10px;
   white-space: nowrap;
 }
 
@@ -594,7 +748,109 @@ body.touch-enabled.ride-active #touch-coach {
   background: linear-gradient(90deg, transparent, rgba(235, 178, 106, 0.75), transparent);
 }
 
-/* Pace, Speed, Segmented Gait Bar & Stamina */
+/* Pace, Speed, Segmented Gait Bar, Stamina & Skill Flow Combo Stack */
+.pace-flow-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 220px;
+}
+
+.flow-pill {
+  display: none;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 13px;
+  border-color: rgba(242, 184, 88, 0.52);
+  background: linear-gradient(135deg, rgba(16, 20, 29, 0.8), rgba(34, 24, 14, 0.76));
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.34), 0 0 18px rgba(245, 176, 72, 0.16);
+  transform-origin: center bottom;
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.22s ease, box-shadow 0.22s ease;
+}
+
+.flow-pill.visible {
+  display: flex;
+}
+
+.flow-pill.pop {
+  transform: scale(1.045);
+}
+
+.flow-pill.max-flow {
+  border-color: rgba(255, 208, 104, 0.88);
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.4), 0 0 24px rgba(255, 194, 78, 0.36);
+}
+
+.flow-pill.broken {
+  border-color: rgba(228, 98, 86, 0.74);
+  background: linear-gradient(135deg, rgba(24, 14, 16, 0.82), rgba(44, 16, 16, 0.76));
+  box-shadow: 0 8px 22px rgba(120, 24, 18, 0.32);
+}
+
+.flow-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.flow-mult {
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: #ffd479;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.flow-pill.max-flow .flow-mult {
+  color: #ffe8a3;
+  text-shadow: 0 0 12px rgba(255, 204, 96, 0.7);
+}
+
+.flow-pill.broken .flow-mult {
+  color: #ff8e82;
+}
+
+.flow-callout {
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: rgba(240, 245, 250, 0.9);
+  white-space: nowrap;
+}
+
+.flow-callout.perfect {
+  color: #ffe08c;
+}
+
+.flow-callout.nearmiss {
+  color: #9be7ff;
+}
+
+.flow-callout.broken {
+  color: #ff9c91;
+}
+
+.flow-timer-track {
+  width: 100%;
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.13);
+  overflow: hidden;
+}
+
+.flow-timer-fill {
+  width: 100%;
+  height: 100%;
+  border-radius: 2px;
+  background: linear-gradient(90deg, #e08b2d, #ffe082);
+  transform-origin: left center;
+  transform: scaleX(1);
+}
+
 .pace-panel {
   min-width: 220px;
   display: flex;
@@ -782,6 +1038,11 @@ body.touch-enabled .hud-row.bottom {
   justify-content: center;
 }
 
+body.touch-enabled .pace-flow-stack {
+  min-width: 196px;
+  gap: 6px;
+}
+
 body.touch-enabled .pace-panel {
   pointer-events: auto;
   min-width: 196px;
@@ -948,10 +1209,96 @@ body.touch-enabled .pace-panel {
   touch-action: manipulation;
 }
 
-#start-overlay.hidden {
+#start-overlay.hidden,
+#gameover-overlay.hidden {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
+}
+
+#gameover-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 26;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at center, rgba(12, 16, 24, 0.42) 0%, rgba(4, 7, 12, 0.82) 100%);
+  transition: opacity 0.45s ease, visibility 0.45s ease;
+  touch-action: manipulation;
+}
+
+.gameover-card {
+  max-width: 490px;
+}
+
+.gameover-kicker {
+  color: #f29d64;
+}
+
+.gameover-title {
+  font-size: clamp(1.45rem, 3.8vw, 2.2rem);
+  margin-bottom: 14px;
+}
+
+.best-record-badge {
+  display: inline-block;
+  margin-bottom: 8px;
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: rgba(245, 186, 72, 0.2);
+  border: 1px solid rgba(255, 204, 96, 0.72);
+  color: #ffe394;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.summary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+  margin: 14px 0 20px;
+  text-align: left;
+}
+
+.summary-cell {
+  padding: 10px 13px;
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(226, 236, 246, 0.12);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.summary-label {
+  font-size: 0.63rem;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: var(--hud-muted);
+}
+
+.summary-val {
+  font-size: 1.15rem;
+  font-weight: 600;
+  color: #f7f9fb;
+  font-variant-numeric: tabular-nums;
+}
+
+.summary-sub {
+  font-size: 0.65rem;
+  color: rgba(235, 198, 138, 0.82);
+  font-variant-numeric: tabular-nums;
+}
+
+.restart-btn {
+  appearance: none;
+  font-family: inherit;
+  cursor: pointer;
 }
 
 .title-card {
@@ -1038,29 +1385,86 @@ body.touch-enabled .pace-panel {
   .dist-value { font-size: 0.98rem; }
   .dist-unit { font-size: 0.66rem; }
   .elev-readout { font-size: 0.66rem; padding-left: 8px; }
-  .telemetry-block { gap: 8px; }
+  .flow-score-readout, .outrun-badge { font-size: 0.62rem; padding-left: 7px; }
+  .telemetry-block { gap: 7px; }
 
   .top-right-controls { gap: 6px; }
   .time-pill, .audio-btn { font-size: 0.66rem; gap: 5px; min-height: 34px; padding: 5px 9px; }
   .icon-btn { min-width: 34px; min-height: 34px; font-size: 0.88rem; padding: 5px 8px; }
   .controls-hint { display: none; }
 
-  /* Place Gait & Stamina pill neatly below top telemetry bar in Portrait so bottom thumb zone is spacious! */
+  /* Place Courier pill & Gait/Stamina pill neatly stacked below top telemetry bar in Portrait so zero overlap occurs! */
+  .top-left-stack {
+    gap: 5px;
+  }
+
+  .courier-pill {
+    position: fixed;
+    top: calc(50px + env(safe-area-inset-top, 0px));
+    left: 0;
+    right: 0;
+    margin: 0 auto;
+    width: fit-content;
+    max-width: 94vw;
+    padding: 4px 10px;
+    font-size: 0.64rem;
+    gap: 6px;
+  }
+
+  .courier-clock { font-size: 0.72rem; }
+  .courier-tier { font-size: 0.6rem; }
+  .stab-pip { font-size: 0.61rem; }
+
   body.touch-enabled .hud-row.bottom {
     position: fixed;
-    top: calc(54px + env(safe-area-inset-top, 0px));
-    left: 50%;
-    transform: translateX(-50%);
+    top: calc(83px + env(safe-area-inset-top, 0px));
+    left: 0;
+    right: 0;
+    margin: 0 auto;
+    transform: none;
     width: min(92vw, 310px);
   }
 
+  body.touch-enabled .pace-flow-stack {
+    width: 100%;
+    min-width: 0;
+  }
+
+  /* Float active Weather/Surface & Flow Combo pills cleanly above thumb controls in Portrait so Gait buttons never shift! */
+  .weather-pill {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: calc(160px + env(safe-area-inset-bottom, 0px));
+    margin: 0 auto;
+    width: fit-content;
+    max-width: 88vw;
+    padding: 4px 10px;
+    font-size: 0.6rem;
+    z-index: 15;
+  }
+
+  body.touch-enabled .flow-pill {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: calc(114px + env(safe-area-inset-bottom, 0px));
+    margin: 0 auto;
+    width: min(86vw, 258px);
+    padding: 6px 11px;
+    z-index: 15;
+  }
+
+  .flow-mult { font-size: 0.72rem; }
+  .flow-callout { font-size: 0.62rem; }
+
   #chase-hud {
-    top: calc(134px + env(safe-area-inset-top, 0px));
+    top: calc(160px + env(safe-area-inset-top, 0px));
   }
 
   #fork-hud,
   #fork-hud.shifted-down {
-    top: calc(198px + env(safe-area-inset-top, 0px));
+    top: calc(222px + env(safe-area-inset-top, 0px));
   }
 
   .fork-pill {
@@ -1127,11 +1531,52 @@ body.touch-enabled .pace-panel {
       calc(22px + env(safe-area-inset-left, 0px));
   }
 
-  /* In 19.5:9 Landscape (e.g. Galaxy S25 832x384), keep Gait & Stamina pill centered at bottom between thumbs */
+  /* In 19.5:9 Landscape (e.g. Galaxy S25 832x384), keep Courier pill top-left and Gait/Flow stack centered at bottom */
+  .courier-pill {
+    position: static;
+    margin: 0;
+    padding: 4px 10px;
+    font-size: 0.64rem;
+  }
+
+  .weather-pill {
+    position: static;
+    margin: 0;
+    padding: 3px 9px;
+    font-size: 0.59rem;
+  }
+
+  .summary-grid {
+    margin: 8px 0 12px;
+    gap: 7px;
+  }
+
+  .summary-cell {
+    padding: 6px 10px;
+  }
+
+  .summary-val {
+    font-size: 0.96rem;
+  }
+
   body.touch-enabled .hud-row.bottom {
     position: static;
+    margin: 0;
     transform: none;
     width: auto;
+  }
+
+  body.touch-enabled .pace-flow-stack {
+    width: auto;
+    min-width: 186px;
+    gap: 5px;
+  }
+
+  body.touch-enabled .flow-pill {
+    position: static;
+    width: 100%;
+    margin: 0;
+    padding: 5px 10px;
   }
 
   body.touch-enabled .pace-panel {

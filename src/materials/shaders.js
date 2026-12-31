@@ -365,25 +365,31 @@ export function createReflectiveWaterMaterial(sharedUniforms) {
         vec2 centered = vUv * 2.0 - 1.0;
         float edgeWarp = (n2(vWorldPos.xz * 1.35) - 0.5) * 0.34;
 
+        bool isStream = (vKind > 0.5 && vKind < 1.5);
+        bool isBog = (vKind > 1.5 && vKind < 2.5);
+        bool isIce = (vKind > 2.5);
+
         float alpha = 1.0;
-        if (vKind > 0.5 && vKind < 1.5) {
+        float rad = length(centered) + edgeWarp;
+        if (isStream) {
           float bankDist = abs(centered.y) + edgeWarp * 0.35;
           alpha = 1.0 - smoothstep(0.62, 0.98, bankDist);
           alpha *= 1.0 - smoothstep(0.86, 1.0, abs(centered.x));
         } else {
-          float rad = length(centered) + edgeWarp;
           alpha = 1.0 - smoothstep(0.64, 0.98, rad);
         }
         if (alpha < 0.02) discard;
 
-        vec2 flow = (vKind > 0.5 && vKind < 1.5)
-          ? vec2(uTime * 2.4, uTime * 0.35)
-          : vec2(uTime * 0.28, -uTime * 0.22);
-        float scale = (vKind > 0.5 && vKind < 1.5) ? 5.2 : 3.4;
+        vec2 flow = isIce
+          ? vec2(0.0)
+          : isStream
+            ? vec2(uTime * 2.4, uTime * 0.35)
+            : vec2(uTime * 0.28, -uTime * 0.22);
+        float scale = isStream ? 5.2 : (isIce ? 2.4 : 3.4);
 
         float hA = n2(vWorldPos.xz * scale + flow);
         float hB = n2(vWorldPos.xz * (scale * 2.1) - flow * 0.7);
-        float rippleStrength = (vKind > 0.5 && vKind < 1.5) ? 0.085 : 0.028;
+        float rippleStrength = isIce ? 0.011 : (isStream ? 0.085 : 0.028);
         vec3 N = normalize(vec3((hA - 0.5) * rippleStrength, 1.0, (hB - 0.5) * rippleStrength));
 
         vec3 dCamW = uCameraPos - vWorldPos;
@@ -391,7 +397,8 @@ export function createReflectiveWaterMaterial(sharedUniforms) {
         vec3 R = reflect(-V, N);
 
         float NdotV = clamp(dot(N, V), 0.0, 0.9999);
-        float fresnel = mix(0.08, 0.96, pow(max(1.0 - NdotV, 0.0001), 4.2));
+        float f0 = isIce ? 0.26 : 0.08;
+        float fresnel = mix(f0, 0.97, pow(max(1.0 - NdotV, 0.0001), 4.2));
 
         float skyT = clamp(R.y * 1.4 + 0.12, 0.0, 1.0);
         vec3 reflCol = mix(uSkyHorizon, uSkyTop, skyT);
@@ -416,13 +423,23 @@ export function createReflectiveWaterMaterial(sharedUniforms) {
         float lDiff = max(dot(N, L), 0.0) * 0.25;
         vec3 lanternGlow = uLanternColor * (lSpec * 1.65 + lDiff) * lAtten;
 
-        vec3 bedCol = (vKind > 1.5)
-          ? vec3(0.03, 0.04, 0.038)
-          : (vKind > 0.5)
-            ? vec3(0.06, 0.085, 0.09) + vec3(0.32) * smoothstep(0.76, 0.95, hA * hB * 1.8)
-            : vec3(0.045, 0.035, 0.025);
+        vec3 bedCol;
+        if (isIce) {
+          // Frozen Alpine Black Ice Tarn: deep glacial teal with sharp white fracture veins & frost rim
+          float crackA = 1.0 - abs(n2(vWorldPos.xz * 2.15) * 2.0 - 1.0);
+          float crackB = 1.0 - abs(n2(vWorldPos.xz * 4.7 + vec2(7.3, -3.1)) * 2.0 - 1.0);
+          float veins = smoothstep(0.87, 0.985, crackA) * 0.75 + smoothstep(0.90, 0.99, crackB) * 0.45;
+          float frostRim = smoothstep(0.42, 0.78, rad) * 0.55;
+          bedCol = vec3(0.055, 0.145, 0.225) + vec3(0.48, 0.62, 0.72) * clamp(veins + frostRim, 0.0, 0.95);
+        } else if (isBog) {
+          bedCol = vec3(0.03, 0.04, 0.038);
+        } else if (isStream) {
+          bedCol = vec3(0.06, 0.085, 0.09) + vec3(0.32) * smoothstep(0.76, 0.95, hA * hB * 1.8);
+        } else {
+          bedCol = vec3(0.045, 0.035, 0.025);
+        }
 
-        vec3 waterCol = mix(bedCol * (1.0 - uNightFactor * 0.75), reflCol, fresnel) + specGlow + lanternGlow;
+        vec3 waterCol = mix(bedCol * (1.0 - uNightFactor * (isIce ? 0.52 : 0.75)), reflCol, fresnel) + specGlow + lanternGlow;
 
         float distCam = length(dCamW);
         float fogF = 1.0 - exp(-uFogDensity * uFogDensity * distCam * distCam);
@@ -469,6 +486,8 @@ export const NordicVignetteGradeShader = {
     uSprintRush: { value: 0.0 },
     uStumbleFlash: { value: 0.0 },
     uChaseDanger: { value: 0.0 },
+    uFlowGlow: { value: 0.0 },
+    uBlizzardFrost: { value: 0.0 },
     uTime: { value: 0.0 }
   },
   vertexShader: `
@@ -484,6 +503,8 @@ export const NordicVignetteGradeShader = {
     uniform float uSprintRush;
     uniform float uStumbleFlash;
     uniform float uChaseDanger;
+    uniform float uFlowGlow;
+    uniform float uBlizzardFrost;
     uniform float uTime;
     varying vec2 vUv;
 
@@ -509,6 +530,10 @@ export const NordicVignetteGradeShader = {
       col += vec3(0.22, 0.04, 0.02) * uStumbleFlash * smoothstep(0.25, 0.85, dist);
       // Subtle predator heartbeat amber-crimson edge glow when wolves close in!
       col += vec3(0.18, 0.045, 0.015) * uChaseDanger * pulse * smoothstep(0.32, 0.92, dist);
+      // Golden-amber edge radiance during Perfect Leap surges & high x4-x5 Flow chains!
+      col += vec3(0.15, 0.105, 0.03) * uFlowGlow * smoothstep(0.36, 0.94, dist);
+      // Glacial frost-rime creeping along outer viewport corners during Highland Blizzards!
+      col = mix(col, vec3(0.74, 0.85, 0.96), uBlizzardFrost * smoothstep(0.46, 0.98, dist) * 0.34);
 
       float grain = fract(sin(dot(vUv * (uTime * 0.07 + 1.0), vec2(12.9898, 78.233))) * 43758.5453);
       col += (grain - 0.5) * 0.011;

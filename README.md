@@ -16,6 +16,16 @@ A playable 3D third-person horseback riding game set across an evolving Norwegia
 - **Branching Trail Forks (Safe Valley vs. Daredevil Ridge)**: Every 360 m (starting at 165 m), a stacked *Varde* stone cairn and dual timber signpost with glowing emerald/amber waystone beacons splits the trail around a central crag island into two distinct paths:
   - **Safe Valley Route**: Wide sheltered path with a shimmering Mountain Spring sanctuary that restores **`+34% Stamina`**.
   - **Daredevil Ridge**: Narrow elevated cliffside ledge (`+4.5 m`) culminating in an angled **Broken Timber Bridge** leap across a mountain gorge—clearing the chasm awards **`+120 m` shortcut distance**, **`+45% Stamina`**, a landing speed boost, and shakes pursuing wolves back by **`+9 m`**.
+- **Skill Rewards: Perfect Jumps, Near-Misses & Flow Combos**:
+  - **Perfect & Clean Leaps**: Timing a jump right before fallen logs, rocky streams, boulders, or the Daredevil Gorge ramp (`1.1–5.0 m`) triggers a **Perfect Leap** touchdown surge (`+24%` Stamina, landing speed burst, golden hoof sparks, D-Dorian chord chime, and extra wolf-pack separation).
+  - **Stereo Near-Misses**: Skimming past tree trunks or glacial boulders at high speed triggers a directional stereo-panned Doppler wind-whoosh + harmonic pluck, `+8%` Stamina, and a micro speed boost.
+  - **Flow Multiplier (`×2` → `×5`)**: Chaining jumps and near-misses builds Nordic Flow—boosting top cruise speed up to **`+10%`**, accelerating stamina regeneration up to **`+32%`**, expanding chase-camera FOV, and bathing screen edges in warm golden radiance until timer decay steps down or a stumble shatters the combo.
+- **Fjellstue Checkpoint Race & Escalating Stakes ("Courier of the Vidda")**:
+  - Race against a ticking Courier Clock between carved timber **Fjellstue** mountain lodge portals and twin blazing bonfires every `1,080 m`. Passing a gate sounds a resonant Nordic *lur* horn, restores **`+35% Stamina`** and **`+1 Saddle Stability`**, extends your clock, and advances the **Wilderness Tier** (tighter time bonuses, double-obstacle rhythm gauntlets, faster wolf packs).
+  - Manage **3-pip Saddle Stability** against wolf heel-nips and high-speed crashes, track Personal Bests on the end-of-run **Courier Summary** card, and jump right back in with 1-tap **Ride Again**.
+- **Dynamic Highland Blizzards, Crosswinds & Tactical Surface Physics**:
+  - **Rolling Blizzards & Crosswinds**: Mountain whiteouts drive 900 horizontal snow streaks across the trail, cut visibility so your auto-ignited brass saddle lantern and glowing waystones guide the way, and unleash stereo-panned lateral crosswind gusts that physically push your horse unless you counter-steer.
+  - **Black Ice, Peat Bogs & Deep Snowdrifts**: Crystalline **Alpine Black Ice** tarns trigger authentic momentum cornering drift + ice-clink foley, while **Highland Peat Bogs** and **Deep Off-Trail Snowdrifts** drag down hoof speed and sap stamina unless you hold the packed rut or leap cleanly over them.
 - **Dynamic Day-and-Night Cycle & Nordic Sky**: Continuous ~2.5-minute celestial loop interpolating Dawn, Midday, Golden Hour, Blue Hour, and Night—complete with slanted additive volumetric god-rays, twinkling boreal starfield, procedural moon, shimmering **Aurora Borealis** curtains, and reflective water planes catching sky, aurora, sun/moon glints, and saddle lantern light.
 - **Surface-Aware Audio & Adaptive Nordic Soundtrack**: Static pre-generated MP3 sound effects and Hardanger fiddle / cello drone / frame drum music (`public/audio/`) mixed through the Web Audio API—syncing mud, gravel, snow, and water hoofbeats directly to each hoof strike, crossfading biome/night ambiences, dynamically filtering music intensity with speed and sprint bursts, and falling back to procedural Web Audio synthesis if offline.
 - **Cinematic Post-Processing**: HDR `EffectComposer` pipeline with `UnrealBloomPass`, `ACESFilmicToneMapping`, directional sprint/stumble vignette, and subtle film grain.
@@ -74,9 +84,9 @@ npm run build
 npm run preview
 ```
 
-- `npm test` runs the 18-test automated regression suite (`tests/*.test.js`) protecting terrain/fork topology, `+Y` triangle winding, Catmull-Rom loft geometry & PBR texture color spaces, multi-scale snow normal mapping & subsurface scattering shaders, D3D11/HLSL `NaN` bloom guards, 4-beat gallop kinematics, pursuing wolf pack AI, and static MP3 asset/security integrity.
+- `npm test` runs the 28-test automated regression suite (`tests/*.test.js`) protecting terrain/fork topology, `+Y` triangle winding, Catmull-Rom loft geometry & PBR texture color spaces, multi-scale snow normal mapping & subsurface scattering shaders, D3D11/HLSL `NaN` bloom guards, 4-beat gallop kinematics, pursuing wolf pack AI, Perfect Leap / Near-Miss / Flow Combo rewards, *Fjellstue* checkpoint & Saddle Stability rules, Highland Blizzard crosswinds & Black-Ice/Bog surface physics, and static MP3 asset/security integrity.
 - The production static bundle is output to `dist/`.
-- For an in-depth technical breakdown of every procedural shader, rendering invariant, and gameplay system, see [docs/ARCHITECTURE_AND_GRAPHICS.md](docs/ARCHITECTURE_AND_GRAPHICS.md).
+- For technical architecture and future gameplay roadmap details, see [docs/ARCHITECTURE_AND_GRAPHICS.md](docs/ARCHITECTURE_AND_GRAPHICS.md) and [docs/GAMEPLAY_IMPROVEMENTS.md](docs/GAMEPLAY_IMPROVEMENTS.md).
 
 ### Regenerating Static Audio (Optional)
 

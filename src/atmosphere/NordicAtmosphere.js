@@ -96,6 +96,8 @@ export class NordicAtmosphere {
     this.sunVec = new THREE.Vector3();
     this.moonVec = new THREE.Vector3();
     this.activeLightDir = new THREE.Vector3(0.5, 0.4, -0.6).normalize();
+    this._stormColorTmp = new THREE.Color();
+    this._driftIntegrated = new THREE.Vector3(0, 0, 0);
 
     this._buildSkyDome();
     this._buildAuroraRibbons();
@@ -261,7 +263,7 @@ export class NordicAtmosphere {
   }
 
   _buildAmbientParticles() {
-    const count = 640;
+    const count = 900;
     const positions = new Float32Array(count * 3);
     const seeds = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
@@ -283,23 +285,28 @@ export class NordicAtmosphere {
       uniforms: {
         uTime: this.u.uTime,
         uOrigin: { value: new THREE.Vector3() },
-        uModeWeights: { value: new THREE.Vector3(1, 0, 0) }
+        uModeWeights: { value: new THREE.Vector3(1, 0, 0) },
+        uBlizzard: { value: 0.0 },
+        uDriftOffset: { value: new THREE.Vector3(0, 0, 0) }
       },
       vertexShader: `
         attribute vec3 aSeed;
         uniform float uTime;
         uniform vec3 uOrigin;
         uniform vec3 uModeWeights;
+        uniform float uBlizzard;
+        uniform vec3 uDriftOffset;
         varying float vAlpha;
         varying vec3 vCol;
 
         void main() {
           vec3 box = vec3(56.0, 15.0, 56.0);
-          vec3 drift = vec3(
-            sin(uTime * 0.45 + aSeed.y * 6.28) * 1.6 + uTime * 3.8 * uModeWeights.y,
-            -uTime * (0.25 + 2.4 * uModeWeights.y) + sin(uTime * 0.9 + aSeed.x * 6.28) * 0.65,
-            cos(uTime * 0.38 + aSeed.z * 6.28) * 1.6 + uTime * 1.5 * uModeWeights.y
+          vec3 flutter = vec3(
+            sin(uTime * (0.45 + aSeed.x * 0.6 + uBlizzard * 2.4) + aSeed.y * 6.28) * (1.6 + uBlizzard * 1.5),
+            sin(uTime * (0.85 + aSeed.z * 0.5) + aSeed.x * 6.28) * (0.65 + uBlizzard * 0.6),
+            cos(uTime * (0.38 + aSeed.y * 0.6 + uBlizzard * 2.1) + aSeed.z * 6.28) * (1.6 + uBlizzard * 1.5)
           );
+          vec3 drift = uDriftOffset + flutter;
 
           vec3 rel = mod(position + drift - uOrigin + box * 0.5, box) - box * 0.5;
           vec3 wp = uOrigin + rel;
@@ -315,17 +322,20 @@ export class NordicAtmosphere {
           float fireflyMask = step(0.62, aSeed.z);
 
           vec3 pollenCol = vec3(1.0, 0.86, 0.55);
-          vec3 snowCol = vec3(0.84, 0.91, 1.0);
+          vec3 snowCol = vec3(0.86, 0.93, 1.0);
           vec3 fireflyCol = vec3(0.72, 1.15, 0.28);
 
-          vec3 rawCol = pollenCol * uModeWeights.x + snowCol * uModeWeights.y + fireflyCol * uModeWeights.z + vec3(0.001);
-          vCol = rawCol * inversesqrt(max(dot(rawCol, rawCol), 1e-6));
+          vec3 calmCol = pollenCol * uModeWeights.x + snowCol * uModeWeights.y + fireflyCol * uModeWeights.z + vec3(0.001);
+          vec3 normCalm = calmCol * inversesqrt(max(dot(calmCol, calmCol), 1e-6));
+          vCol = mix(normCalm, snowCol, uBlizzard);
 
-          float sizeBase = 26.0 * uModeWeights.x + 34.0 * uModeWeights.y + 42.0 * uModeWeights.z * fireflyMask;
-          gl_PointSize = clamp(sizeBase / max(1.0, -mv.z), 1.5, 9.0);
+          float calmSize = 26.0 * uModeWeights.x + 34.0 * uModeWeights.y + 42.0 * uModeWeights.z * fireflyMask;
+          float sizeBase = mix(calmSize, 48.0 + aSeed.z * 26.0, uBlizzard);
+          gl_PointSize = clamp(sizeBase / max(1.0, -mv.z), 1.5, 11.5);
 
-          float activeFirefly = mix(1.0, fireflyMask * pulse, uModeWeights.z);
-          vAlpha = edgeFade * activeFirefly * (0.48 * uModeWeights.x + 0.62 * uModeWeights.y + 0.85 * uModeWeights.z);
+          float activeFirefly = mix(1.0, fireflyMask * pulse, uModeWeights.z * (1.0 - uBlizzard));
+          float calmAlpha = 0.48 * uModeWeights.x + 0.62 * uModeWeights.y + 0.85 * uModeWeights.z;
+          vAlpha = edgeFade * activeFirefly * mix(calmAlpha, 0.88, uBlizzard);
         }
       `,
       fragmentShader: `
@@ -350,7 +360,8 @@ export class NordicAtmosphere {
     this.targetAdvance += 0.19;
   }
 
-  update(dt, fastForwardHeld, playerPos, biomeWeights) {
+  update(dt, fastForwardHeld, playerPos, biomeWeights, weatherState = null) {
+    const bliz = weatherState ? clamp(weatherState.blizzardIntensity || 0, 0, 1) : 0;
     const baseRate = 1.0 / WORLD_CONFIG.DAY_CYCLE_SECONDS;
     let deltaT = dt * baseRate * (fastForwardHeld ? 17.0 : 1.0);
     if (this.targetAdvance > 0.0005) {
@@ -381,16 +392,27 @@ export class NordicAtmosphere {
     mixRGB(k0.fog, k1.fog, this.u.uFogColor.value);
     mixRGB(k0.sunCol, k1.sunCol, this.u.uSunColor.value);
 
+    const sunAng = (this.timeOfDay - 0.25) * Math.PI * 2.0;
+    const sunElev = Math.sin(sunAng);
+    const nightFactor = smoothstep(0.06, -0.18, sunElev);
+
+    // Blizzard whiteout shifts sky & fog toward cold storm-slate and reduces visibility so beacons & lantern shine!
+    if (bliz > 0.005) {
+      const stormLuma = lerp(0.58, 0.14, nightFactor);
+      this._stormColorTmp.setRGB(stormLuma * 0.90, stormLuma * 0.95, stormLuma * 1.04);
+      this.u.uFogColor.value.lerp(this._stormColorTmp, bliz * 0.78);
+      this.u.uSkyHorizon.value.lerp(this._stormColorTmp, bliz * 0.82);
+      this.skyMat.uniforms.uSkyMid.value.lerp(this._stormColorTmp, bliz * 0.68);
+    }
+
     this.fog.color.copy(this.u.uFogColor.value);
     const biomeFog =
       biomeWeights.w0 * 0.0076 +
       biomeWeights.w1 * 0.0056 +
       biomeWeights.w2 * 0.0064 +
       biomeWeights.w3 * 0.0044;
-    const sunAng = (this.timeOfDay - 0.25) * Math.PI * 2.0;
-    const sunElev = Math.sin(sunAng);
     const goldenMist = Math.exp(-Math.pow((sunElev - 0.14) / 0.24, 2.0)) * 0.0018;
-    this.fog.density = biomeFog + goldenMist;
+    this.fog.density = biomeFog + goldenMist + bliz * 0.0185;
     this.u.uFogDensity.value = this.fog.density;
 
     const sunAz = Math.cos(sunAng);
@@ -400,14 +422,17 @@ export class NordicAtmosphere {
     this.skyMat.uniforms.uTrueSunDir.value.copy(this.sunVec);
     this.skyMat.uniforms.uMoonDir.value.copy(this.moonVec);
 
-    const nightFactor = smoothstep(0.06, -0.18, sunElev);
-    const lanternFactor = smoothstep(0.12, -0.08, sunElev);
+    // Automatically ignite the rider's brass saddle lantern inside heavy blizzard whiteouts as a lifeline!
+    const lanternFactor = Math.max(
+      smoothstep(0.12, -0.08, sunElev),
+      smoothstep(0.18, 0.68, bliz) * 0.92
+    );
     this.u.uNightFactor.value = nightFactor;
-    this.u.uAuroraStrength.value = smoothstep(0.35, 0.92, nightFactor);
+    this.u.uAuroraStrength.value = smoothstep(0.35, 0.92, nightFactor) * (1.0 - bliz * 0.75);
 
     const godRayEnv = smoothstep(-0.02, 0.08, sunElev) * (1.0 - smoothstep(0.26, 0.56, sunElev));
     const canopyBoost = lerp(0.55, 1.15, biomeWeights.w0 + biomeWeights.w1 * 0.8);
-    this.u.uGodRayStrength.value = godRayEnv * canopyBoost;
+    this.u.uGodRayStrength.value = godRayEnv * canopyBoost * (1.0 - bliz * 0.88);
     this.u.uGodRayColor.value.copy(this.u.uSunColor.value);
 
     this.activeLightDir.copy(this.sunVec).lerp(this.moonVec, nightFactor).normalize();
@@ -416,7 +441,7 @@ export class NordicAtmosphere {
     this.u.uSunDir.value.copy(this.activeLightDir);
 
     this.dirLight.color.copy(this.u.uSunColor.value);
-    this.dirLight.intensity = lerp(k0.sunInt, k1.sunInt, f);
+    this.dirLight.intensity = lerp(k0.sunInt, k1.sunInt, f) * (1.0 - bliz * 0.42);
 
     this.dirLight.target.position.set(playerPos.x, playerPos.y, playerPos.z - 12);
     this.dirLight.position.copy(this.dirLight.target.position).addScaledVector(this.activeLightDir, 76);
@@ -442,6 +467,16 @@ export class NordicAtmosphere {
     const fireflyWeight = nightFactor * (1.0 - biomeWeights.w3 * 0.75);
     const pollenWeight = Math.max(0, (1.0 - highlandWeight) * (1.0 - nightFactor));
     this.ambientMat.uniforms.uModeWeights.value.set(pollenWeight, highlandWeight, fireflyWeight);
+    this.ambientMat.uniforms.uBlizzard.value = bliz;
+
+    // Integrate wind & snowfall displacement incrementally (mod 840 = 15 * 56m, 56 * 15m) so turning or storm build/clear never jumps!
+    const wx = weatherState ? weatherState.windX || 0 : 0;
+    const wz = weatherState ? weatherState.windZ || 0 : 0;
+    const snowDrive = Math.max(highlandWeight, bliz);
+    this._driftIntegrated.x = (this._driftIntegrated.x + (3.8 * highlandWeight + wx * 18.5 * bliz) * dt) % 840.0;
+    this._driftIntegrated.y = (this._driftIntegrated.y - (0.25 + 2.4 * snowDrive + 4.8 * bliz) * dt) % 840.0;
+    this._driftIntegrated.z = (this._driftIntegrated.z + (1.5 * highlandWeight + wz * 18.5 * bliz) * dt) % 840.0;
+    this.ambientMat.uniforms.uDriftOffset.value.copy(this._driftIntegrated);
 
     return {
       phaseLabel: f < 0.5 ? k0.label : k1.label,

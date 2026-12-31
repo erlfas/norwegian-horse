@@ -23,6 +23,9 @@ import { HoofTrackSystem } from './world/HoofTrackSystem.js';
 import { HoofParticleSystem } from './world/HoofParticleSystem.js';
 import { HorseAndRiderRig } from './entities/HorseAndRiderRig.js';
 import { WolfPackSystem } from './entities/WolfPackSystem.js';
+import { SkillFlowSystem } from './gameplay/SkillFlowSystem.js';
+import { CourierRunSystem, COURIER_CONFIG } from './gameplay/CourierRunSystem.js';
+import { WeatherAndSurfaceSystem } from './gameplay/WeatherAndSurfaceSystem.js';
 import { NordicAtmosphere } from './atmosphere/NordicAtmosphere.js';
 import { NordicAudioEngine } from './audio/NordicAudioEngine.js';
 
@@ -131,7 +134,37 @@ const ui = {
   startKeysText: document.getElementById('start-keys-text'),
   distance: document.getElementById('hud-distance'),
   elevation: document.getElementById('hud-elevation'),
+  flowScore: document.getElementById('hud-flow-score'),
   outrunBadge: document.getElementById('hud-outrun-badge'),
+  courierHud: document.getElementById('courier-hud'),
+  courierClock: document.getElementById('courier-clock'),
+  courierNext: document.getElementById('courier-next'),
+  courierTier: document.getElementById('courier-tier'),
+  stabPips: [
+    document.getElementById('stab-1'),
+    document.getElementById('stab-2'),
+    document.getElementById('stab-3')
+  ],
+  weatherHud: document.getElementById('weather-hud'),
+  weatherLabel: document.getElementById('weather-label'),
+  gameOverOverlay: document.getElementById('gameover-overlay'),
+  goKicker: document.getElementById('go-kicker'),
+  goBestBadge: document.getElementById('go-best-badge'),
+  goTitle: document.getElementById('go-title'),
+  goDist: document.getElementById('go-dist'),
+  goDistBest: document.getElementById('go-dist-best'),
+  goGates: document.getElementById('go-gates'),
+  goTier: document.getElementById('go-tier'),
+  goFlow: document.getElementById('go-flow'),
+  goFlowPeak: document.getElementById('go-flow-peak'),
+  goWolves: document.getElementById('go-wolves'),
+  goGatesBest: document.getElementById('go-gates-best'),
+  btnRestartRide: document.getElementById('btn-restart-ride'),
+  goRestartHint: document.getElementById('go-restart-hint'),
+  flowHud: document.getElementById('flow-hud'),
+  flowMult: document.getElementById('flow-mult'),
+  flowCallout: document.getElementById('flow-callout'),
+  flowTimerFill: document.getElementById('flow-timer-fill'),
   chaseHud: document.getElementById('chase-hud'),
   chaseCard: document.getElementById('chase-card'),
   chaseTitle: document.getElementById('chase-title'),
@@ -194,6 +227,9 @@ function activateTouchMode() {
     ui.startKeysText.textContent =
       'Slide Thumb Anywhere to Steer Reins  ·  Flick Up or Tap Jump  ·  Hold Sprint or Tap Gait';
   }
+  if (ui.goRestartHint) {
+    ui.goRestartHint.textContent = 'Tap Ride Again to Start a Fresh Dispatch';
+  }
 }
 
 if (isTouchCapable) {
@@ -213,6 +249,116 @@ const audio = new NordicAudioEngine(({ muted, state }) => {
 });
 
 let openJumpBonusCooldown = 0;
+let flowPopTimeout = null;
+let gameOverAtMs = 0;
+const _burstVecTmp = new THREE.Vector3();
+const _playerVecTmp = new THREE.Vector3();
+const _rigStateTmp = {
+  x: 0,
+  y: 0,
+  z: 0,
+  heading: 0,
+  speed: 0,
+  maxSprintSpeed: MAX_SPRINT_SPEED,
+  turnRate: 0,
+  isAirborne: false,
+  airVelY: 0,
+  terrainPitch: 0,
+  stumbleShock: 0,
+  isSprinting: false,
+  crosswind: 0
+};
+
+function getRunStats() {
+  return {
+    distance: player.distanceTraveled,
+    flowScore: Math.floor(skillFlow.score),
+    peakMultiplier: skillFlow.maxMultiplierReached,
+    packsOutrun: wolfPack.chasesOutrun
+  };
+}
+
+function presentGameOverModal(summary) {
+  gameOverAtMs = performance.now();
+  player.gameOver = true;
+  resetAllHeldInputs();
+
+  if (!ui.gameOverOverlay) return;
+  const isTime = summary.reason === 'time_expired';
+  if (ui.goKicker) {
+    ui.goKicker.textContent = isTime
+      ? 'Nightfall Claimed the Dispatch'
+      : 'Unseated in the Wilderness';
+  }
+  if (ui.goTitle) {
+    ui.goTitle.textContent = isTime ? 'Time Expired' : 'Saddle Lost';
+  }
+  if (ui.goBestBadge) {
+    ui.goBestBadge.hidden = !summary.isNewBestDistance;
+  }
+  if (ui.goDist) ui.goDist.textContent = `${summary.distance.toLocaleString()} m`;
+  if (ui.goDistBest) ui.goDistBest.textContent = `Best: ${summary.bestDistance.toLocaleString()} m`;
+  if (ui.goGates) ui.goGates.textContent = String(summary.checkpointsReached);
+  if (ui.goTier) ui.goTier.textContent = `Wilderness Tier ${summary.tier}`;
+  if (ui.goFlow) ui.goFlow.textContent = summary.flowScore.toLocaleString();
+  if (ui.goFlowPeak) ui.goFlowPeak.textContent = `Peak ×${summary.peakMultiplier} Flow`;
+  if (ui.goWolves) ui.goWolves.textContent = String(summary.packsOutrun);
+  if (ui.goGatesBest) ui.goGatesBest.textContent = `Best Lodges: ${summary.bestCheckpoints}`;
+
+  ui.gameOverOverlay.classList.remove('hidden');
+}
+
+const skillFlow = new SkillFlowSystem((evt) => {
+  if (ui.flowHud && evt.type !== 'broken') {
+    ui.flowHud.classList.remove('pop');
+    void ui.flowHud.offsetWidth;
+    ui.flowHud.classList.add('pop');
+    if (flowPopTimeout) clearTimeout(flowPopTimeout);
+    flowPopTimeout = setTimeout(() => ui.flowHud.classList.remove('pop'), 190);
+  }
+  if (evt.type === 'broken') {
+    audio.playSkillChime('broken', 1);
+  }
+});
+
+const courierRun = new CourierRunSystem((evt) => {
+  if (evt.type === 'checkpoint_reached') {
+    player.stamina = Math.min(1.0, player.stamina + 0.35);
+    player.staminaExhausted = false;
+    audio.playFjellstueHorn(evt.tier);
+    hoofParticles.spawnBurst(
+      _burstVecTmp.set(player.x, player.y + 0.15, player.z),
+      player.heading,
+      player.speed,
+      'snow',
+      20,
+      1.5
+    );
+    hapticPulse([18, 28, 24, 28, 36]);
+    showForkToast(
+      `Fjellstue #${evt.checkpointsReached} Reached! +${evt.bonusSec}s · Wilderness Tier ${evt.tier}`,
+      'reward-tint',
+      3.4
+    );
+  } else if (evt.type === 'urgent_tick') {
+    audio.playUrgentPulse(evt.critical);
+    if (evt.critical) hapticPulse(12);
+  } else if (evt.type === 'stability_damaged') {
+    hapticPulse([38, 24, 48]);
+  } else if (evt.type === 'game_over') {
+    audio.playSkillChime('broken', 1);
+    hapticPulse([55, 40, 75]);
+    presentGameOverModal(evt.summary);
+  }
+});
+
+const weatherSystem = new WeatherAndSurfaceSystem((evt) => {
+  if (evt.type === 'blizzard_warning') {
+    const dirLabel = evt.windSign > 0 ? 'Crosswind ▶' : '◀ Crosswind';
+    showForkToast(`❄ Highland Blizzard Rolling In · Counter-Steer ${dirLabel}`, 'safe-tint', 2.8);
+    hapticPulse([12, 30, 16]);
+  }
+});
 
 const wolfPack = new WolfPackSystem(scene, textures, audio, hoofParticles, (evt) => {
   if (evt.type === 'chase_warning') {
@@ -224,17 +370,20 @@ const wolfPack = new WolfPackSystem(scene, textures, audio, hoofParticles, (evt)
     if (player.paceIndex < 2) setPaceIndex(2);
     hapticPulse([18, 25, 28]);
   } else if (evt.type === 'wolf_nip') {
-    // Panicked adrenaline horse bolt when nipped at the heels!
+    // Panicked adrenaline horse bolt when nipped at the heels + erodes 1 Saddle Stability!
     player.stamina = Math.max(0.08, player.stamina - 0.30);
     player.speed = Math.max(player.speed, 22.8);
     player.stumbleShock = 0.85;
     camState.shakeTrauma = Math.min(1.0, camState.shakeTrauma + 0.78);
     camState.dipVel -= 2.6;
     hapticPulse([45, 30, 55]);
+    skillFlow.onStumble();
+    courierRun.damageStability('wolf_nip', getRunStats());
   } else if (evt.type === 'chase_escaped') {
-    // Reward: Full 100% golden stamina surge on outrunning the pack!
+    // Reward: Full 100% golden stamina surge + 1 Saddle Stability restored on outrunning the pack!
     player.stamina = 1.0;
     player.staminaExhausted = false;
+    courierRun.restoreStability(1);
     hapticPulse([14, 30, 22, 30, 28]);
     if (ui.outrunBadge) {
       ui.outrunBadge.hidden = false;
@@ -246,10 +395,12 @@ const wolfPack = new WolfPackSystem(scene, textures, audio, hoofParticles, (evt)
 const startY = getTerrainHeight(0, 0);
 const player = {
   started: false,
+  gameOver: false,
   x: 0,
   y: startY,
   z: 0,
   heading: 0,
+  moveHeading: 0,
   turnRate: 0,
   paceIndex: 2, // Brisk Canter by default
   speed: 0,
@@ -379,6 +530,98 @@ function beginRide() {
   audio.unlock();
 }
 
+function restartRide() {
+  if (performance.now() - gameOverAtMs < 420) return;
+
+  resetAllHeldInputs();
+  claimedSprings.clear();
+  resolvedGorges.clear();
+  forkToast.timer = 0;
+  forkToast.text = '';
+  openJumpBonusCooldown = 0;
+
+  const y0 = getTerrainHeight(0, 0);
+  player.started = true;
+  player.gameOver = false;
+  player.x = 0;
+  player.y = y0;
+  player.z = 0;
+  player.heading = 0;
+  player.moveHeading = 0;
+  player.turnRate = 0;
+  player.paceIndex = 2;
+  player.speed = 0;
+  player.stamina = 1.0;
+  player.staminaExhausted = false;
+  player.isSprinting = false;
+  player.isAirborne = false;
+  player.airVelY = 0;
+  player.terrainPitch = 0;
+  player.stumbleCooldown = 0;
+  player.stumbleShock = 0;
+  player.rawDistance = 0;
+  player.bonusDistance = 0;
+  player.distanceTraveled = 0;
+  player.ridgesCleared = 0;
+  player.currentBiomeId = 0;
+
+  courierRun.reset();
+  weatherSystem.reset();
+  skillFlow.reset();
+  wolfPack.reset();
+  hoofTracks.reset();
+  hoofParticles.reset();
+  world.resetObstructionFlags();
+  world.update(0, 0, sharedUniforms.uSunDir.value);
+
+  camState.pos.set(0, y0 + 3.4, 6.2);
+  camState.vel.set(0, 0, 0);
+  camState.look.set(0, y0 + 1.8, -6.0);
+  camState.dipOffset = 0;
+  camState.dipVel = 0;
+  camState.shakeTrauma = 0;
+
+  if (ui.flowScore) {
+    ui.flowScore.hidden = true;
+    ui.flowScore.textContent = '0 Flow';
+  }
+  if (ui.outrunBadge) {
+    ui.outrunBadge.hidden = true;
+    ui.outrunBadge.textContent = '0 Outrun';
+  }
+  if (ui.flowHud) ui.flowHud.classList.remove('visible', 'pop', 'broken', 'max-flow');
+  if (ui.weatherHud) ui.weatherHud.classList.remove('visible', 'storm', 'ice', 'bog');
+  if (ui.chaseHud) ui.chaseHud.classList.remove('visible');
+  if (ui.forkHud) ui.forkHud.classList.remove('visible');
+  if (ui.gameOverOverlay) ui.gameOverOverlay.classList.add('hidden');
+
+  audio.unlock();
+  showBiomeAnnouncement(0);
+  hapticPulse(14);
+}
+
+if (ui.btnRestartRide) {
+  ui.btnRestartRide.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'touch') activateTouchMode();
+    e.preventDefault();
+    e.stopPropagation();
+    restartRide();
+  });
+  ui.btnRestartRide.addEventListener('click', (e) => {
+    e.preventDefault();
+    restartRide();
+  });
+}
+if (ui.gameOverOverlay) {
+  ui.gameOverOverlay.addEventListener('pointerdown', (e) => {
+    if (e.target === ui.gameOverOverlay) {
+      if (e.pointerType === 'touch') activateTouchMode();
+      e.preventDefault();
+      restartRide();
+    }
+  });
+}
+
 // Start Overlay
 ui.overlay.addEventListener('pointerdown', (e) => {
   if (e.pointerType === 'touch') activateTouchMode();
@@ -446,6 +689,7 @@ ui.btnTime.addEventListener('lostpointercapture', releaseTimePill);
 // 1-Tap Segmented Gait Selector Buttons (Trot | Canter | Gallop)
 for (const btn of ui.gaitButtons) {
   btn.addEventListener('pointerdown', (e) => {
+    if (player.gameOver) return;
     activateTouchMode();
     e.preventDefault();
     e.stopPropagation();
@@ -458,9 +702,17 @@ for (const btn of ui.gaitButtons) {
 }
 
 function triggerJump() {
+  if (player.gameOver) return;
   if (!player.started) beginRide();
   else audio.unlock();
   if (!player.isAirborne && player.stamina > 0.06) {
+    // Evaluate takeoff distance to upcoming logs, streams, rocks, or Daredevil Gorge lip!
+    skillFlow.onJumpTakeoff(
+      player,
+      world.getNearbyObstacles(player.z),
+      world.getNearbyForkZones(player.z)
+    );
+
     player.isAirborne = true;
     // Extra upward launch kick if jumping off the Daredevil Timber Bridge Ramp!
     const fkNow = getForkStateAtZ(player.z);
@@ -517,7 +769,7 @@ function syncReinVisuals(normX) {
 }
 
 function beginReinTouch(e, fromPad) {
-  if (reinState.active) return;
+  if (player.gameOver || reinState.active) return;
   activateTouchMode();
   beginRide();
 
@@ -683,6 +935,7 @@ ui.btnJump.addEventListener('lostpointercapture', releaseJumpBtn);
 
 // Right Thumb Sprint Hold Button
 ui.btnSprint.addEventListener('pointerdown', (e) => {
+  if (player.gameOver) return;
   activateTouchMode();
   e.preventDefault();
   e.stopPropagation();
@@ -737,6 +990,13 @@ window.addEventListener('keydown', (e) => {
   const code = e.code;
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(code)) {
     e.preventDefault();
+  }
+
+  if (player.gameOver) {
+    if (['Space', 'Enter'].includes(code) && !e.repeat) {
+      restartRide();
+    }
+    return;
   }
 
   if (!player.started && ['Space', 'KeyW', 'ArrowUp', 'KeyA', 'KeyD', 'ArrowLeft', 'ArrowRight', 'Enter'].includes(code)) {
@@ -810,8 +1070,9 @@ if (window.visualViewport) {
   window.visualViewport.addEventListener('resize', handleResize);
 }
 
-function classifySurfaceAt(x, z, terrainInfo) {
-  const waterKind = world.isPointInWater(x, z);
+function classifySurfaceAt(x, z, terrainInfo, preWaterKind = undefined) {
+  const waterKind = preWaterKind !== undefined ? preWaterKind : world.isPointInWater(x, z);
+  if (waterKind === 'ice') return 'ice';
   if (waterKind) return 'water';
 
   const bw = terrainInfo.bw;
@@ -830,6 +1091,7 @@ function classifySurfaceAt(x, z, terrainInfo) {
 }
 
 function triggerStumble(kind) {
+  const preStumbleSpeed = player.speed;
   player.stumbleCooldown = 1.15;
   player.stumbleShock = 1.0;
   player.speed *= kind === 'stream_rocks' ? 0.66 : 0.52;
@@ -841,13 +1103,19 @@ function triggerStumble(kind) {
   audio.playOneShot('horse_snort', 0.68, 1.06);
   hapticPulse([32, 28, 42]);
   wolfPack.registerPlayerStumble();
+  skillFlow.onStumble();
+
+  // Severe stumbles (falling into a gorge, crashing during an active wolf pursuit, or high-speed gallop crash) erode Saddle Stability!
+  if (kind === 'gorge_fall' || wolfPack.phase === 'pursuit' || preStumbleSpeed >= 18.0) {
+    courierRun.damageStability(kind, getRunStats());
+  }
 }
 
 function evaluateObstacleCollisions(dt, groundY) {
   const clearance = player.y - groundY;
   const nearby = world.getNearbyObstacles(player.z);
 
-  // Reward clean mid-air leaps directly over fallen logs, rocky streams, and boulders!
+  // Detect mid-air clearance over fallen logs, rocky streams, and boulders (landing surge awards on touchdown!)
   if (player.isAirborne) {
     for (const obs of nearby) {
       if (obs.kind === 'tree' || obs.kind === 'boulder' || obs._leapRewarded === Math.floor(-player.z / 30)) continue;
@@ -860,11 +1128,8 @@ function evaluateObstacleCollisions(dt, groundY) {
         const localZ = dx * sinY + dz * cosY;
         if (Math.abs(localX) < obs.halfWidth + 0.65 && Math.abs(localZ) < obs.depth + 0.85) {
           obs._leapRewarded = Math.floor(-player.z / 30);
-          player.stamina = Math.min(1.0, player.stamina + 0.15);
-          player.staminaExhausted = false;
-          player.speed = Math.min(MAX_SPRINT_SPEED + 1.2, player.speed + 2.1);
+          skillFlow.confirmObstacleCleared();
           wolfPack.registerCleanJump(true);
-          hapticPulse([10, 24, 16]);
         }
       }
     }
@@ -898,17 +1163,17 @@ function evaluateObstacleCollisions(dt, groundY) {
       const localZ = dx * sinY + dz * cosY;
 
       if (Math.abs(localX) < obs.halfWidth && Math.abs(localZ) < obs.depth) {
-        if (obs.kind === 'stream_rocks') {
-          hoofParticles.spawnBurst(
-            new THREE.Vector3(player.x, groundY, player.z),
-            player.heading,
-            player.speed,
-            'water',
-            22,
-            1.35
-          );
-          audio.playHoofbeat('water', 1.0, true);
-        }
+          if (obs.kind === 'stream_rocks') {
+            hoofParticles.spawnBurst(
+              _burstVecTmp.set(player.x, groundY, player.z),
+              player.heading,
+              player.speed,
+              'water',
+              22,
+              1.35
+            );
+            audio.playHoofbeat('water', 1.0, true);
+          }
         triggerStumble(obs.kind);
         return;
       }
@@ -928,7 +1193,7 @@ function evaluateForkZones(groundY) {
         player.stamina = Math.min(1.0, player.stamina + 0.34);
         player.staminaExhausted = false;
         hoofParticles.spawnBurst(
-          new THREE.Vector3(player.x, groundY, player.z),
+          _burstVecTmp.set(player.x, groundY, player.z),
           player.heading,
           player.speed,
           'water',
@@ -953,16 +1218,18 @@ function evaluateForkZones(groundY) {
           player.bonusDistance += 120;
           player.stamina = Math.min(1.0, player.stamina + 0.45);
           player.staminaExhausted = false;
-          player.speed = Math.min(MAX_SPRINT_SPEED + 1.8, Math.max(player.speed + 2.8, 22.5));
+          player.speed = Math.min(MAX_SPRINT_SPEED + 2.2, Math.max(player.speed + 2.8, 22.5));
+          skillFlow.confirmDaredevilGorgeCleared();
           wolfPack.registerDaredevilGorgeLeap();
+          courierRun.addBonusTime(COURIER_CONFIG.GORGE_BONUS_SEC);
           audio.playOneShot('horse_snort', 0.72, 1.1);
           hapticPulse([14, 24, 18, 24, 26]);
-          showForkToast('Daredevil Gorge Cleared! +120m · +45% Stamina', 'reward-tint', 3.1);
+          showForkToast('Daredevil Gorge Cleared! +7s · +120m · +45% Stamina', 'reward-tint', 3.1);
         } else if (!player.isAirborne && player.y < zItem.launchY - 1.35) {
           // Dropped into the ravine cleft without jumping!
           resolvedGorges.add(zItem.forkIndex);
-          triggerStumble('rock_ledge');
-          showForkToast('Missed Gorge Leap · Scrambled Ravine', 'dare-tint', 2.3);
+          triggerStumble('gorge_fall');
+          showForkToast('Missed Gorge Leap · -1 Saddle Stability', 'dare-tint', 2.4);
         }
       }
     }
@@ -984,7 +1251,21 @@ function animate(nowMs) {
   if (openJumpBonusCooldown > 0) openJumpBonusCooldown -= dt;
   if (forkToast.timer > 0) forkToast.timer = Math.max(0, forkToast.timer - dt);
 
-  if (player.started) {
+  // Pre-evaluate terrain, water/ice/bog patch & dynamic weather/crosswind physics at current position
+  const tInfoPre = getTerrainInfo(player.x, player.z);
+  const curWaterKind = world.isPointInWater(player.x, player.z);
+  const curBaseSurf = classifySurfaceAt(player.x, player.z, tInfoPre, curWaterKind);
+  const weatherSnap = weatherSystem.update(
+    dt,
+    elapsed,
+    player,
+    tInfoPre,
+    curWaterKind,
+    curBaseSurf,
+    courierRun.tier
+  );
+
+  if (player.started && !player.gameOver) {
     if (keys.up || keys.down) {
       paceHoldTimer -= dt;
       if (paceHoldTimer <= 0) {
@@ -998,7 +1279,8 @@ function animate(nowMs) {
     const wantsSprint = sprintActiveInput && player.paceIndex >= 1 && !player.staminaExhausted;
     if (wantsSprint && player.stamina > 0.01) {
       player.isSprinting = true;
-      player.stamina = Math.max(0, player.stamina - dt * 0.24);
+      const drainRate = 0.24 * weatherSnap.staminaDrainMult;
+      player.stamina = Math.max(0, player.stamina - dt * drainRate);
       if (player.stamina <= 0.005) {
         player.staminaExhausted = true;
         player.isSprinting = false;
@@ -1007,54 +1289,81 @@ function animate(nowMs) {
       }
     } else {
       player.isSprinting = false;
-      const regenRate = player.paceIndex <= 1 ? 0.26 : 0.15;
+      const baseRegen = player.paceIndex <= 1 ? 0.26 : 0.15;
+      const regenRate =
+        baseRegen * skillFlow.getFlowStaminaRegenMultiplier() * weatherSnap.staminaRegenMult;
       player.stamina = Math.min(1.0, player.stamina + dt * regenRate);
       if (player.staminaExhausted && player.stamina > 0.28) {
         player.staminaExhausted = false;
       }
     }
 
-    const desiredSpeed = player.isSprinting
+    const baseDesiredSpeed = player.isSprinting
       ? MAX_SPRINT_SPEED
-      : PACES[player.paceIndex].targetSpeed;
+      : PACES[player.paceIndex].targetSpeed * skillFlow.getFlowSpeedMultiplier();
+    const desiredSpeed = (baseDesiredSpeed + skillFlow.speedBoost) * weatherSnap.speedMult;
 
     const accelRate = desiredSpeed > player.speed ? (player.isSprinting ? 4.8 : 3.2) : 4.6;
     player.speed = lerp(player.speed, desiredSpeed, Math.min(1, dt * accelRate));
 
-    // Combine keyboard steering with smooth proportional Rein-Drag steering
+    // Combine keyboard steering with smooth proportional Rein-Drag steering & Crosswind pressure
     const keySteer = (keys.left ? 1 : 0) - (keys.right ? 1 : 0);
     const steerInput = clamp(keySteer + reinState.steer, -1, 1);
     const maxTurn = lerp(1.9, 1.24, clamp(player.speed / MAX_SPRINT_SPEED, 0, 1));
-    let targetTurnRate = steerInput * maxTurn;
+    let targetTurnRate = steerInput * maxTurn + weatherSnap.yawPushRad;
 
-    const tInfoCur = getTerrainInfo(player.x, player.z);
-    if (Math.abs(steerInput) < 0.03 && tInfoCur.trailFactor > 0.2) {
+    // Gentle trail alignment weakens during active blizzard crosswinds or on Black Ice so steering matters!
+    const assistScale = (1.0 - weatherSnap.gustStrength * 0.78) * weatherSnap.traction;
+    if (Math.abs(steerInput) < 0.03 && tInfoPre.trailFactor > 0.2 && assistScale > 0.05) {
       const trailYaw = getActiveBranchTangentAngle(player.x, player.z);
       let diff = trailYaw - player.heading;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
-      targetTurnRate += clamp(diff * 0.92, -0.52, 0.52);
+      targetTurnRate += clamp(diff * 0.92, -0.52, 0.52) * assistScale;
     }
 
     const edgeLimit = WORLD_CONFIG.CHUNK_WIDTH * 0.41;
-    if (Math.abs(tInfoCur.dxTrail) > edgeLimit) {
-      const pullSign = tInfoCur.dxTrail > 0 ? 1 : -1;
+    if (Math.abs(tInfoPre.dxTrail) > edgeLimit) {
+      const pullSign = tInfoPre.dxTrail > 0 ? 1 : -1;
       targetTurnRate += pullSign * 1.4;
     }
 
-    player.turnRate = lerp(player.turnRate, targetTurnRate, Math.min(1, dt * 8.2));
+    const turnResp = lerp(4.2, 8.2, weatherSnap.traction);
+    player.turnRate = lerp(player.turnRate, targetTurnRate, Math.min(1, dt * turnResp));
     player.heading += player.turnRate * dt;
 
+    // Momentum direction: tracks nose tightly on packed ground, drifts smoothly across Frozen Black Ice!
+    let moveDiff = player.heading - player.moveHeading;
+    while (moveDiff > Math.PI) moveDiff -= Math.PI * 2;
+    while (moveDiff < -Math.PI) moveDiff += Math.PI * 2;
+    const gripRate = lerp(2.1, 15.0, weatherSnap.traction);
+    player.moveHeading += moveDiff * Math.min(1, dt * gripRate);
+
     const stepDist = player.speed * dt;
-    const vx = -Math.sin(player.heading) * stepDist;
-    const vz = -Math.cos(player.heading) * stepDist;
+    // Attenuate lateral wind push on narrow Daredevil Ridge ledges and prevent blowing past outer terrain bounds
+    const ridgeShelter = tInfoPre.branch === 'daredevil' && tInfoPre.fork && tInfoPre.fork.active ? 0.55 : 1.0;
+    const edgeGuard = 1.0 - clamp((Math.abs(tInfoPre.dxTrail) - edgeLimit * 0.75) / (edgeLimit * 0.25), 0, 1);
+    const safeLatPush = weatherSnap.lateralPushMps * ridgeShelter * edgeGuard;
+    const rightPushX = Math.cos(player.heading) * safeLatPush * dt;
+    const rightPushZ = -Math.sin(player.heading) * safeLatPush * dt;
+    const vx = -Math.sin(player.moveHeading) * stepDist + rightPushX;
+    const vz = -Math.cos(player.moveHeading) * stepDist + rightPushZ;
     player.x += vx;
     player.z += vz;
     if (-vz > 0) player.rawDistance = Math.max(player.rawDistance, -player.z);
     player.distanceTraveled = player.rawDistance + player.bonusDistance;
+  } else if (player.gameOver) {
+    // Coast smoothly to a halt behind the Courier Summary card
+    player.isSprinting = false;
+    player.speed = lerp(player.speed, 0, Math.min(1, dt * 4.2));
+    player.turnRate = lerp(player.turnRate, 0, Math.min(1, dt * 6.0));
+    const stepDist = player.speed * dt;
+    player.x += -Math.sin(player.moveHeading) * stepDist;
+    player.z += -Math.cos(player.moveHeading) * stepDist;
   } else {
     player.speed = 0;
     player.turnRate = 0;
+    player.moveHeading = player.heading;
   }
 
   const tInfo = getTerrainInfo(player.x, player.z);
@@ -1080,10 +1389,10 @@ function animate(nowMs) {
 
       const surf = classifySurfaceAt(player.x, player.z, tInfo);
       audio.playOneShot('land_thud', clamp(impactSpeed * 0.11, 0.55, 0.95), 0.95 + Math.random() * 0.1);
-      if (surf === 'water') audio.playHoofbeat('water', 1.0, true);
+      if (surf === 'water' || surf === 'ice') audio.playHoofbeat(surf, 1.0, true);
 
       hoofParticles.spawnBurst(
-        new THREE.Vector3(player.x, groundY, player.z),
+        _burstVecTmp.set(player.x, groundY, player.z),
         player.heading,
         player.speed,
         surf,
@@ -1092,39 +1401,80 @@ function animate(nowMs) {
       );
       hoofTracks.addTrack(player.x - 0.18, player.z, player.heading, surf, elapsed);
       hoofTracks.addTrack(player.x + 0.18, player.z, player.heading, surf, elapsed);
+
+      // Trigger Perfect Leap / Clean Leap Landing Surge!
+      const landingSurge = player.gameOver ? { quality: 'none' } : skillFlow.onJumpLanding();
+      if (landingSurge.quality !== 'none') {
+        player.stamina = Math.min(1.0, player.stamina + landingSurge.staminaBonus);
+        player.staminaExhausted = false;
+        player.speed = Math.min(MAX_SPRINT_SPEED + 3.5, player.speed + landingSurge.speedBonus);
+        if (wolfPack.phase === 'pursuit') {
+          wolfPack.packGap = Math.min(26.5, wolfPack.packGap + landingSurge.wolfGapBonus);
+        }
+        audio.playSkillChime(landingSurge.quality, skillFlow.multiplier);
+        hapticPulse(landingSurge.quality === 'perfect' ? [12, 18, 24] : [10, 20, 14]);
+
+        // Extra celebratory high-energy landing burst on Perfect Leap!
+        if (landingSurge.quality === 'perfect') {
+          hoofParticles.spawnBurst(
+            _burstVecTmp.set(player.x, groundY + 0.08, player.z),
+            player.heading,
+            player.speed,
+            'snow',
+            14,
+            1.45
+          );
+        }
+      }
     }
   } else {
     player.y = groundY;
   }
 
-  if (player.started) {
+  if (player.started && !player.gameOver) {
     evaluateObstacleCollisions(dt, groundY);
     evaluateForkZones(groundY);
+
+    // Evaluate High-Speed Near-Misses skimming past trees, boulders & crags!
+    const nearMiss = skillFlow.evaluateNearMisses(
+      elapsed,
+      player,
+      world.getNearbyObstacles(player.z)
+    );
+    if (nearMiss.triggered) {
+      player.stamina = Math.min(1.0, player.stamina + nearMiss.staminaBonus);
+      player.staminaExhausted = false;
+      player.speed = Math.min(MAX_SPRINT_SPEED + 2.5, player.speed + nearMiss.speedBonus * 0.65);
+      audio.playNearMissWhoosh(nearMiss.closeness, skillFlow.multiplier, nearMiss.side);
+      hapticPulse(9);
+    }
   }
+  const flowSnap = skillFlow.update(dt, player);
+  const courierSnap = courierRun.update(dt, player, getRunStats());
   player.stumbleShock = Math.max(0, player.stumbleShock - dt * 2.6);
 
   const atmoState = atmosphere.update(
     dt,
-    keys.timeHeld,
-    new THREE.Vector3(player.x, player.y, player.z),
-    tInfo.bw
+    keys.timeHeld && !player.gameOver,
+    _playerVecTmp.set(player.x, player.y, player.z),
+    tInfo.bw,
+    weatherSnap
   );
   world.update(player.x, player.z, atmoState.lightDir);
 
-  const hoofContacts = horseRig.update(dt, elapsed, {
-    x: player.x,
-    y: player.y,
-    z: player.z,
-    heading: player.heading,
-    speed: player.speed,
-    maxSprintSpeed: MAX_SPRINT_SPEED,
-    turnRate: player.turnRate,
-    isAirborne: player.isAirborne,
-    airVelY: player.airVelY,
-    terrainPitch: player.terrainPitch,
-    stumbleShock: player.stumbleShock,
-    isSprinting: player.isSprinting
-  }, atmoState.lanternFactor);
+  _rigStateTmp.x = player.x;
+  _rigStateTmp.y = player.y;
+  _rigStateTmp.z = player.z;
+  _rigStateTmp.heading = player.heading;
+  _rigStateTmp.speed = player.speed;
+  _rigStateTmp.turnRate = player.turnRate;
+  _rigStateTmp.isAirborne = player.isAirborne;
+  _rigStateTmp.airVelY = player.airVelY;
+  _rigStateTmp.terrainPitch = player.terrainPitch;
+  _rigStateTmp.stumbleShock = player.stumbleShock;
+  _rigStateTmp.isSprinting = player.isSprinting;
+  _rigStateTmp.crosswind = weatherSnap.windSign * weatherSnap.gustStrength;
+  const hoofContacts = horseRig.update(dt, elapsed, _rigStateTmp, atmoState.lanternFactor);
 
   sharedUniforms.uLanternPos.value.copy(horseRig.lanternWorldPos);
   sharedUniforms.uLanternIntensity.value = atmoState.lanternFactor;
@@ -1143,8 +1493,16 @@ function animate(nowMs) {
   hoofTracks.update(elapsed);
   hoofParticles.update(dt);
 
-  // Update Pursuing Nordic Wolf Pack ("Outrun the Night")
-  const chaseState = wolfPack.update(dt, elapsed, player, atmoState.nightFactor, tInfo.bw, tInfo.branch);
+  // Update Pursuing Nordic Wolf Pack ("Outrun the Night"), scaling with Wilderness Tier
+  const chaseState = wolfPack.update(
+    dt,
+    elapsed,
+    player,
+    atmoState.nightFactor,
+    tInfo.bw,
+    tInfo.branch,
+    courierSnap.tier
+  );
   const chaseAudioIntensity =
     chaseState.phase === 'pursuit'
       ? 0.45 + chaseState.dangerLevel * 0.55
@@ -1159,7 +1517,9 @@ function animate(nowMs) {
     player.isSprinting,
     tInfo.bw,
     atmoState.nightFactor,
-    chaseAudioIntensity
+    chaseAudioIntensity,
+    weatherSnap.gustStrength,
+    weatherSnap.windSign
   );
 
   const springK = 125.0;
@@ -1230,7 +1590,12 @@ function animate(nowMs) {
     : lerp(59.0, 71.5, clamp(player.speed / 20.5, 0, 1));
   const chaseFovBoost = chaseState.phase === 'pursuit' ? 2.5 + chaseState.dangerLevel * 3.0 : 0;
   const ridgeFovBoost = onHighRidge * 3.2;
-  const targetFov = clamp(baseTargetFov + portraitFovBoost + chaseFovBoost + ridgeFovBoost, 58.0, 97.0);
+  const flowFovBoost = (flowSnap.multiplier - 1) * 1.15 + flowSnap.landingFlash * 3.6;
+  const targetFov = clamp(
+    baseTargetFov + portraitFovBoost + chaseFovBoost + ridgeFovBoost + flowFovBoost,
+    58.0,
+    98.0
+  );
   if (Math.abs(camera.fov - targetFov) > 0.02) {
     camera.fov = lerp(camera.fov, targetFov, Math.min(1, dt * 6.2));
     camera.updateProjectionMatrix();
@@ -1248,6 +1613,68 @@ function animate(nowMs) {
     chaseState.dangerLevel,
     Math.min(1, dt * 4.5)
   );
+  const targetFlowGlow =
+    clamp((flowSnap.multiplier - 2) * 0.28, 0, 0.85) + flowSnap.landingFlash * 0.65;
+  gradePass.uniforms.uFlowGlow.value = lerp(
+    gradePass.uniforms.uFlowGlow.value,
+    targetFlowGlow,
+    Math.min(1, dt * 6.0)
+  );
+  gradePass.uniforms.uBlizzardFrost.value = lerp(
+    gradePass.uniforms.uBlizzardFrost.value,
+    weatherSnap.blizzardIntensity,
+    Math.min(1, dt * 3.5)
+  );
+
+  // Update Dynamic Weather Crosswind & Tactical Surface Hazard Pill
+  if (ui.weatherHud) {
+    const showWeather = player.started && !player.gameOver && Boolean(weatherSnap.hudLabel);
+    ui.weatherHud.classList.toggle('visible', showWeather);
+    if (showWeather) {
+      ui.weatherHud.classList.toggle('storm', weatherSnap.hudTone === 'storm');
+      ui.weatherHud.classList.toggle('ice', weatherSnap.hudTone === 'ice');
+      ui.weatherHud.classList.toggle('bog', weatherSnap.hudTone === 'bog');
+      if (ui.weatherLabel) ui.weatherLabel.textContent = weatherSnap.hudLabel;
+    }
+  }
+
+  // Update Fjellstue Courier Clock, Wilderness Tier & Saddle Stability HUD
+  if (ui.courierHud) {
+    ui.courierHud.classList.toggle('urgent', courierSnap.urgent && !courierSnap.critical);
+    ui.courierHud.classList.toggle('critical', courierSnap.critical);
+    ui.courierHud.classList.toggle('damaged', courierSnap.stabilityFlash > 0.2);
+    if (ui.courierClock) ui.courierClock.textContent = courierSnap.clockText;
+    if (ui.courierNext) {
+      ui.courierNext.textContent = `Fjellstue ${courierSnap.metersToNext.toLocaleString()}m`;
+    }
+    if (ui.courierTier) ui.courierTier.textContent = `Tier ${courierSnap.tier}`;
+    for (let i = 0; i < ui.stabPips.length; i++) {
+      const pip = ui.stabPips[i];
+      if (!pip) continue;
+      pip.classList.toggle('active', i < courierSnap.stability);
+      pip.classList.toggle('last-pip', courierSnap.stability === 1 && i === 0);
+    }
+  }
+
+  // Update Skill Flow Combo Pill & Flow Score Telemetry
+  if (ui.flowScore && flowSnap.score > 0) {
+    ui.flowScore.hidden = false;
+    ui.flowScore.textContent = `${flowSnap.score.toLocaleString()} Flow`;
+  }
+  if (ui.flowHud) {
+    ui.flowHud.classList.toggle('visible', flowSnap.hasActiveFlow);
+    if (flowSnap.hasActiveFlow) {
+      const isBroken = flowSnap.calloutKind === 'broken' && flowSnap.multiplier === 1;
+      ui.flowHud.classList.toggle('broken', isBroken);
+      ui.flowHud.classList.toggle('max-flow', flowSnap.multiplier >= 5);
+      ui.flowMult.textContent = isBroken ? 'Flow Lost' : `×${flowSnap.multiplier} Flow`;
+      ui.flowCallout.textContent =
+        flowSnap.calloutText ||
+        (flowSnap.multiplier >= 5 ? 'Max Nordic Flow!' : `+${Math.round((flowSnap.multiplier - 1) * 2.5)}% Speed`);
+      ui.flowCallout.className = `flow-callout ${flowSnap.calloutKind}`;
+      ui.flowTimerFill.style.transform = `scaleX(${(isBroken ? 0 : flowSnap.timerRatio).toFixed(3)})`;
+    }
+  }
 
   // Update Wolf Pack Chase HUD
   if (ui.chaseHud) {

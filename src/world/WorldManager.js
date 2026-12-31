@@ -14,10 +14,12 @@ import {
   getActiveBranchTangentAngle,
   isInsideTrailCorridor,
   getTerrainInfo,
-  getTerrainHeight
+  getTerrainHeight,
+  getTerrainNormal
 } from '../math/terrain.js';
 import { createTerrainMaterial } from '../materials/shaders.js';
 import { createNordicPropAssets } from './props.js';
+import { COURIER_CONFIG } from '../gameplay/CourierRunSystem.js';
 
 export class WorldManager {
   constructor(scene, textures, sharedUniforms) {
@@ -42,10 +44,27 @@ export class WorldManager {
       fallenLog: 4,
       signpost: 2,
       timberRamp: 3,
-      beacon: 8,
+      fjellstue: 1,
+      beacon: 12,
       water: 10,
       godRay: 5
     };
+
+    // Pre-allocated scratch helpers to eliminate GC churn during chunk builds & 60 FPS updates
+    this._buildDummy = new THREE.Object3D();
+    this._buildZeroM = new THREE.Matrix4().makeScale(0, 0, 0);
+    this._buildCol = new THREE.Color();
+    this._waterNorm = new THREE.Vector3();
+    this._waterQAlign = new THREE.Quaternion();
+    this._waterQYaw = new THREE.Quaternion();
+    this._rayDummy = new THREE.Object3D();
+    this._rayUp = new THREE.Vector3(0, 1, 0);
+    this._rayDir = new THREE.Vector3();
+    this._lastRayDir = new THREE.Vector3(0, -1, 0);
+    this._rayQuat = new THREE.Quaternion();
+    this._raysDirty = true;
+    this._nearbyObsScratch = [];
+    this._nearbyForkScratch = [];
 
     this._initInstancedPools();
     this._initGodRayPool();
@@ -75,6 +94,7 @@ export class WorldManager {
   }
 
   _initInstancedPools() {
+    // Ensure getTerrainNormal is imported/available via terrain helpers
     const { geos, mats } = this.assets;
     this.pools = {
       spruceTrunk: this._makePool(geos.spruceTrunkGeo, mats.spruceTrunk, this.caps.spruce, true, true),
@@ -89,6 +109,7 @@ export class WorldManager {
       fallenLog: this._makePool(geos.fallenLogGeo, mats.fallenLog, this.caps.fallenLog, true, true),
       signpost: this._makePool(geos.forkSignpostGeo, mats.timber, this.caps.signpost, true, true),
       timberRamp: this._makePool(geos.timberRampGeo, mats.timber, this.caps.timberRamp, true, true),
+      fjellstue: this._makePool(geos.fjellstueGateGeo, mats.timber, this.caps.fjellstue, true, true),
       beacon: this._makePool(geos.beaconOrbGeo, mats.beaconGlow, this.caps.beacon, false, false, true)
     };
 
@@ -305,13 +326,14 @@ export class WorldManager {
   }
 
   _populateChunkProps(slot, chunkIdx, zStart) {
-    const dummy = new THREE.Object3D();
-    const zeroM = new THREE.Matrix4().makeScale(0, 0, 0);
-    const col = new THREE.Color();
+    const dummy = this._buildDummy;
+    const zeroM = this._buildZeroM;
+    const col = this._buildCol;
 
     const zMid = zStart - this.chunkLen * 0.5;
     const midDist = Math.max(0, -zMid);
     const bw = getBiomeWeightsAtDist(midDist);
+    const chunkTier = 1 + Math.floor(midDist / COURIER_CONFIG.FJELLSTUE_INTERVAL);
 
     const obstacles = [];
     const waters = [];
@@ -508,15 +530,68 @@ export class WorldManager {
       this.pools.crag.setColorAt(idx, col);
     }
 
-    // 4. JUMPABLE TRAIL OBSTACLES, BRANCHING FORK LANDMARKS & REFLECTIVE WATER
+    // 4. JUMPABLE TRAIL OBSTACLES, BRANCHING FORK LANDMARKS, FJELLSTUE GATES & REFLECTIVE WATER
     let nLogs = 0;
     let nWater = 0;
     let nSign = 0;
     let nRamp = 0;
+    let nFjellstue = 0;
     let nBeacon = 0;
+    let gateZInChunk = null;
 
     const zEnd = zStart - this.chunkLen;
     const chunkContainsZ = (tz) => tz <= zStart && tz > zEnd;
+
+    // 4.0 Fjellstue Mountain Lodge Checkpoint Archway & Twin Blazing Bonfires (every 1,080 m)
+    const minGateIdx = Math.max(1, Math.ceil(-zStart / COURIER_CONFIG.FJELLSTUE_INTERVAL));
+    const maxGateIdx = Math.floor(-zEnd / COURIER_CONFIG.FJELLSTUE_INTERVAL);
+    for (let gIdx = minGateIdx; gIdx <= maxGateIdx; gIdx++) {
+      const zGate = -(gIdx * COURIER_CONFIG.FJELLSTUE_INTERVAL);
+      if (chunkContainsZ(zGate) && nFjellstue < this.caps.fjellstue) {
+        gateZInChunk = zGate;
+        const gx = getTrailCenterX(zGate);
+        const gy = getTerrainHeight(gx, zGate);
+        const gYaw = getTrailTangentAngle(zGate);
+
+        dummy.position.set(gx, gy - 0.08, zGate);
+        dummy.rotation.set(0, gYaw, 0);
+        dummy.scale.setScalar(1.0);
+        dummy.updateMatrix();
+        this.pools.fjellstue.setMatrixAt(slot * this.caps.fjellstue + nFjellstue++, dummy.matrix);
+
+        // Twin blazing HDR bonfire flames atop the stone braziers (x = +-4.75, z = +1.15 local)
+        const cosG = Math.cos(gYaw);
+        const sinG = Math.sin(gYaw);
+        for (const side of [-1, 1]) {
+          const lx = side * 4.75;
+          const lz = 1.15;
+          const wx = gx + lx * cosG + lz * sinG;
+          const wz = zGate - lx * sinG + lz * cosG;
+          const wy = getTerrainHeight(wx, wz);
+
+          if (nBeacon < this.caps.beacon) {
+            dummy.position.set(wx, wy + 1.38, wz);
+            dummy.rotation.set(0, gIdx * 0.7, 0);
+            dummy.scale.set(2.25, 2.55, 2.25);
+            dummy.updateMatrix();
+            const bOuter = slot * this.caps.beacon + nBeacon++;
+            this.pools.beacon.setMatrixAt(bOuter, dummy.matrix);
+            col.setHex(0xffa424);
+            this.pools.beacon.setColorAt(bOuter, col);
+          }
+          if (nBeacon < this.caps.beacon) {
+            dummy.position.set(wx, wy + 1.72, wz);
+            dummy.rotation.set(0, -gIdx * 0.9, 0);
+            dummy.scale.set(1.25, 1.85, 1.25);
+            dummy.updateMatrix();
+            const bCore = slot * this.caps.beacon + nBeacon++;
+            this.pools.beacon.setMatrixAt(bCore, dummy.matrix);
+            col.setHex(0xff4e12);
+            this.pools.beacon.setColorAt(bCore, col);
+          }
+        }
+      }
+    }
 
     // Check if any Periodic Trail Fork milestones fall inside this chunk [zEnd .. zStart]
     const minDist = Math.max(0, -zStart);
@@ -592,14 +667,27 @@ export class WorldManager {
         const sy = getTerrainHeight(sx, zSanct);
 
         if (nWater < this.caps.water) {
-          dummy.position.set(sx, sy + 0.04, zSanct);
-          dummy.rotation.set(0, 0.3, 0);
+          const sYaw = 0.3;
+          getTerrainNormal(sx, zSanct, this._waterNorm);
+          this._waterQAlign.setFromUnitVectors(this._rayUp, this._waterNorm);
+          this._waterQYaw.setFromAxisAngle(this._rayUp, sYaw);
+          dummy.position.set(sx, sy + 0.048, zSanct);
+          dummy.quaternion.multiplyQuaternions(this._waterQAlign, this._waterQYaw);
           dummy.scale.set(3.8, 1.0, 4.4);
           dummy.updateMatrix();
+          dummy.rotation.set(0, 0, 0);
           const wIdx = slot * this.caps.water + nWater++;
           this.pools.water.setMatrixAt(wIdx, dummy.matrix);
           this.waterKinds[wIdx] = 0.0;
-          waters.push({ kind: 'puddle', x: sx, z: zSanct, rx: 1.8, rz: 2.0 });
+          waters.push({
+            kind: 'puddle',
+            x: sx,
+            z: zSanct,
+            rx: 1.8,
+            rz: 2.0,
+            cosY: Math.cos(-sYaw),
+            sinY: Math.sin(-sYaw)
+          });
         }
 
         for (const side of [-1, 1]) {
@@ -688,124 +776,183 @@ export class WorldManager {
 
     const midForkState = getForkStateAtZ(zMid);
 
-    // Standard single-trail obstacles only spawn outside active fork splits
+    // Standard single-trail obstacles only spawn outside active fork splits (and escalate with Wilderness Tier!)
     if (chunkIdx >= 1 && !midForkState.active) {
-      const featRoll = this._rng(chunkIdx, 2001);
-      const featZ = zStart - (0.3 + this._rng(chunkIdx, 2002) * 0.42) * this.chunkLen;
-      const featX = getTrailCenterX(featZ);
-      const featYaw = getTrailTangentAngle(featZ);
-      const featY = getTerrainHeight(featX, featZ);
-
-      if (bw.dominant === 0 && featRoll < 0.68 && nLogs < this.caps.fallenLog) {
-        dummy.position.set(featX, featY + 0.04, featZ);
-        dummy.rotation.set(0, featYaw + (this._rng(chunkIdx, 2003) - 0.5) * 0.28, 0);
-        dummy.scale.set(1.08, 0.95, 1.0);
-        dummy.updateMatrix();
-        this.pools.fallenLog.setMatrixAt(slot * this.caps.fallenLog + nLogs++, dummy.matrix);
-
-        obstacles.push({
-          kind: 'log',
-          x: featX,
-          y: featY,
-          z: featZ,
-          yaw: dummy.rotation.y,
-          halfWidth: 2.8,
-          depth: 0.55,
-          jumpHeight: 0.72
-        });
-      } else if (bw.dominant === 1 && featRoll < 0.68 && nWater < this.caps.water) {
-        dummy.position.set(featX, featY + 0.055, featZ);
-        dummy.rotation.set(0, featYaw + 0.15, 0);
-        dummy.scale.set(15.0, 1.0, 3.1);
-        dummy.updateMatrix();
-
-        const wIdx = slot * this.caps.water + nWater++;
-        this.pools.water.setMatrixAt(wIdx, dummy.matrix);
-        this.waterKinds[wIdx] = 1.0;
-
-        waters.push({ kind: 'stream', x: featX, z: featZ, rx: 6.5, rz: 1.65 });
-
-        for (let sb = -1; sb <= 1; sb += 2) {
-          if (nBoulder < this.caps.boulder) {
-            const bx = featX + sb * 2.35;
-            const bz = featZ + sb * 0.35;
-            const by = getTerrainHeight(bx, bz);
-            dummy.position.set(bx, by - 0.15, bz);
-            dummy.rotation.set(0.1, sb * 1.2, 0);
-            dummy.scale.set(0.95, 0.55, 0.85);
-            dummy.updateMatrix();
-            const bIdx = slot * this.caps.boulder + nBoulder++;
-            this.pools.boulder.setMatrixAt(bIdx, dummy.matrix);
-            col.setRGB(0.62, 0.66, 0.68);
-            this.pools.boulder.setColorAt(bIdx, col);
-          }
+      const tierBoost = Math.min(chunkTier - 1, 4) * 0.055;
+      const slotConfigs = [
+        {
+          roll: this._rng(chunkIdx, 2001),
+          uZ: 0.24 + this._rng(chunkIdx, 2002) * 0.24,
+          threshLog: 0.68 + tierBoost,
+          threshStream: 0.68 + tierBoost,
+          threshRock: 0.62 + tierBoost,
+          saltBase: 2003
         }
-        obstacles.push({
-          kind: 'stream_rocks',
-          x: featX,
-          y: featY,
-          z: featZ,
-          yaw: featYaw + 0.15,
-          halfWidth: 3.1,
-          depth: 0.75,
-          jumpHeight: 0.52
-        });
-      } else if ((bw.dominant === 2 || bw.dominant === 3) && featRoll < 0.62 && nBoulder < this.caps.boulder) {
-        const offsetSide = (this._rng(chunkIdx, 2008) - 0.5) * 1.6;
-        const rx = featX + offsetSide;
-        const ry = getTerrainHeight(rx, featZ);
-        dummy.position.set(rx, ry - 0.22, featZ);
-        dummy.rotation.set(0.06, featYaw + 0.2, 0.04);
-        dummy.scale.set(1.65, 0.62, 0.85);
-        dummy.updateMatrix();
-        const bIdx = slot * this.caps.boulder + nBoulder++;
-        this.pools.boulder.setMatrixAt(bIdx, dummy.matrix);
-        col.setRGB(0.75, 0.78, 0.82);
-        this.pools.boulder.setColorAt(bIdx, col);
+      ];
 
-        obstacles.push({
-          kind: 'rock_ledge',
-          x: rx,
-          y: ry,
-          z: featZ,
-          yaw: featYaw + 0.2,
-          halfWidth: 1.6,
-          depth: 0.75,
-          jumpHeight: 0.72
-        });
+      // Wilderness Tier 2+ introduces occasional staggered double-obstacle rhythm challenges
+      if (chunkTier >= 2) {
+        const secondChance = clamp((chunkTier - 1) * 0.22, 0, 0.58);
+        if (this._rng(chunkIdx, 2050) < secondChance) {
+          slotConfigs.push({
+            roll: 0.1, // Guaranteed when secondChance passes
+            uZ: 0.72 + this._rng(chunkIdx, 2051) * 0.16,
+            threshLog: 1.0,
+            threshStream: 1.0,
+            threshRock: 1.0,
+            saltBase: 2055
+          });
+        }
+      }
+
+      for (const scfg of slotConfigs) {
+        const featZ = zStart - scfg.uZ * this.chunkLen;
+        if (gateZInChunk !== null && Math.abs(featZ - gateZInChunk) < 14.0) continue;
+
+        const featX = getTrailCenterX(featZ);
+        const featYaw = getTrailTangentAngle(featZ);
+        const featY = getTerrainHeight(featX, featZ);
+
+        if (bw.dominant === 0 && scfg.roll < scfg.threshLog && nLogs < this.caps.fallenLog) {
+          dummy.position.set(featX, featY + 0.04, featZ);
+          dummy.rotation.set(0, featYaw + (this._rng(chunkIdx, scfg.saltBase) - 0.5) * 0.28, 0);
+          dummy.scale.set(1.08, 0.95, 1.0);
+          dummy.updateMatrix();
+          this.pools.fallenLog.setMatrixAt(slot * this.caps.fallenLog + nLogs++, dummy.matrix);
+
+          obstacles.push({
+            kind: 'log',
+            x: featX,
+            y: featY,
+            z: featZ,
+            yaw: dummy.rotation.y,
+            halfWidth: 2.8,
+            depth: 0.55,
+            jumpHeight: 0.72
+          });
+        } else if (bw.dominant === 1 && scfg.roll < scfg.threshStream && nWater < this.caps.water) {
+          const stYaw = featYaw + 0.15;
+          dummy.position.set(featX, featY + 0.055, featZ);
+          dummy.rotation.set(0, stYaw, 0);
+          dummy.scale.set(15.0, 1.0, 3.1);
+          dummy.updateMatrix();
+
+          const wIdx = slot * this.caps.water + nWater++;
+          this.pools.water.setMatrixAt(wIdx, dummy.matrix);
+          this.waterKinds[wIdx] = 1.0;
+
+          waters.push({
+            kind: 'stream',
+            x: featX,
+            z: featZ,
+            rx: 6.5,
+            rz: 1.65,
+            cosY: Math.cos(-stYaw),
+            sinY: Math.sin(-stYaw)
+          });
+
+          for (let sb = -1; sb <= 1; sb += 2) {
+            if (nBoulder < this.caps.boulder) {
+              const bx = featX + sb * 2.35;
+              const bz = featZ + sb * 0.35;
+              const by = getTerrainHeight(bx, bz);
+              dummy.position.set(bx, by - 0.15, bz);
+              dummy.rotation.set(0.1, sb * 1.2, 0);
+              dummy.scale.set(0.95, 0.55, 0.85);
+              dummy.updateMatrix();
+              const bIdx = slot * this.caps.boulder + nBoulder++;
+              this.pools.boulder.setMatrixAt(bIdx, dummy.matrix);
+              col.setRGB(0.62, 0.66, 0.68);
+              this.pools.boulder.setColorAt(bIdx, col);
+            }
+          }
+          obstacles.push({
+            kind: 'stream_rocks',
+            x: featX,
+            y: featY,
+            z: featZ,
+            yaw: featYaw + 0.15,
+            halfWidth: 3.1,
+            depth: 0.75,
+            jumpHeight: 0.52
+          });
+        } else if ((bw.dominant === 2 || bw.dominant === 3) && scfg.roll < scfg.threshRock && nBoulder < this.caps.boulder) {
+          const offsetSide = (this._rng(chunkIdx, scfg.saltBase + 5) - 0.5) * 1.6;
+          const rx = featX + offsetSide;
+          const ry = getTerrainHeight(rx, featZ);
+          dummy.position.set(rx, ry - 0.22, featZ);
+          dummy.rotation.set(0.06, featYaw + 0.2, 0.04);
+          dummy.scale.set(1.65, 0.62, 0.85);
+          dummy.updateMatrix();
+          const bIdx = slot * this.caps.boulder + nBoulder++;
+          this.pools.boulder.setMatrixAt(bIdx, dummy.matrix);
+          col.setRGB(0.75, 0.78, 0.82);
+          this.pools.boulder.setColorAt(bIdx, col);
+
+          obstacles.push({
+            kind: 'rock_ledge',
+            x: rx,
+            y: ry,
+            z: featZ,
+            yaw: featYaw + 0.2,
+            halfWidth: 1.6,
+            depth: 0.75,
+            jumpHeight: 0.72
+          });
+        }
       }
     }
 
-    const puddleTargets = Math.floor(bw.w0 * 5 + bw.w1 * 3 + bw.w2 * 6 + bw.w3 * 2);
+    const puddleTargets = Math.floor(bw.w0 * 5 + bw.w1 * 3 + bw.w2 * 6 + bw.w3 * 4);
     for (let i = 0; i < puddleTargets && nWater < this.caps.water; i++) {
       const rZ = this._rng(chunkIdx, 2400 + i * 3);
       const rX = this._rng(chunkIdx, 2401 + i * 3);
       const rS = this._rng(chunkIdx, 2402 + i * 3);
 
       const vz = zStart - rZ * this.chunkLen;
+      if (gateZInChunk !== null && Math.abs(vz - gateZInChunk) < 10.0) continue;
+
       const fkP = getForkStateAtZ(vz);
       const tCenter = fkP.active ? fkP.safeX : getTrailCenterX(vz);
-      const isBog = bw.w2 > 0.45 && i % 2 === 1;
+      const isIce = bw.w3 > 0.38 || (bw.w2 > 0.45 && bw.w3 > 0.15 && i === 0);
+      const isBog = !isIce && bw.w2 > 0.45 && (i % 2 === 1 || rS > 0.55);
 
-      const off = isBog
-        ? (rX < 0.5 ? -1 : 1) * (3.2 + rS * 10.5)
-        : (rX - 0.5) * 3.4;
+      // Place Black Ice sheets & occasional Peat Bogs right across trail bends so steering/jumping matters!
+      const off = isIce
+        ? (rX - 0.5) * 2.8
+        : isBog
+          ? (i === 1 ? (rX - 0.5) * 2.4 : (rX < 0.5 ? -1 : 1) * (2.6 + rS * 8.5))
+          : (rX - 0.5) * 3.4;
       const vx = tCenter + off;
       const vy = getTerrainHeight(vx, vz);
 
-      const sx = isBog ? 4.8 + rS * 5.2 : 1.7 + rS * 2.2;
-      const sz = isBog ? 4.2 + rX * 4.8 : 2.2 + rX * 2.9;
+      const sx = isIce ? 4.8 + rS * 3.0 : isBog ? 4.8 + rS * 4.8 : 1.7 + rS * 2.2;
+      const sz = isIce ? 5.8 + rX * 3.8 : isBog ? 4.2 + rX * 4.5 : 2.2 + rX * 2.9;
 
-      dummy.position.set(vx, vy + 0.036, vz);
-      dummy.rotation.set(0, rS * Math.PI, 0);
+      const rotY = isIce ? getTrailTangentAngle(vz) + (rS - 0.5) * 0.3 : rS * Math.PI;
+      getTerrainNormal(vx, vz, this._waterNorm);
+      this._waterQAlign.setFromUnitVectors(this._rayUp, this._waterNorm);
+      this._waterQYaw.setFromAxisAngle(this._rayUp, rotY);
+
+      dummy.position.set(vx, vy + 0.048, vz);
+      dummy.quaternion.multiplyQuaternions(this._waterQAlign, this._waterQYaw);
       dummy.scale.set(sx, 1.0, sz);
       dummy.updateMatrix();
+      dummy.rotation.set(0, 0, 0);
 
       const wIdx = slot * this.caps.water + nWater++;
       this.pools.water.setMatrixAt(wIdx, dummy.matrix);
-      this.waterKinds[wIdx] = isBog ? 2.0 : 0.0;
+      this.waterKinds[wIdx] = isIce ? 3.0 : isBog ? 2.0 : 0.0;
 
-      waters.push({ kind: isBog ? 'bog' : 'puddle', x: vx, z: vz, rx: sx * 0.45, rz: sz * 0.45 });
+      waters.push({
+        kind: isIce ? 'ice' : isBog ? 'bog' : 'puddle',
+        x: vx,
+        z: vz,
+        rx: sx * 0.46,
+        rz: sz * 0.46,
+        cosY: Math.cos(-rotY),
+        sinY: Math.sin(-rotY)
+      });
     }
 
     finalizeSlice('boulder', this.caps.boulder, nBoulder, true);
@@ -813,6 +960,7 @@ export class WorldManager {
     finalizeSlice('fallenLog', this.caps.fallenLog, nLogs);
     finalizeSlice('signpost', this.caps.signpost, nSign);
     finalizeSlice('timberRamp', this.caps.timberRamp, nRamp);
+    finalizeSlice('fjellstue', this.caps.fjellstue, nFjellstue);
     finalizeSlice('beacon', this.caps.beacon, nBeacon, true);
     finalizeSlice('water', this.caps.water, nWater);
     this.pools.water.geometry.attributes.aWaterKind.needsUpdate = true;
@@ -868,27 +1016,42 @@ export class WorldManager {
         this._buildChunk(freeSlots[ptr++], cIdx);
       }
       this.baseChunkIndex = desiredBase;
+      this._raysDirty = true;
     }
 
     if (this.sharedUniforms.uGodRayStrength.value > 0.005) {
-      const dummy = new THREE.Object3D();
-      const up = new THREE.Vector3(0, 1, 0);
-      const rayDir = sunDir.clone().normalize();
+      const rayDir = this._rayDir.copy(sunDir).normalize();
       rayDir.y = Math.max(0.22, rayDir.y);
       rayDir.normalize();
-      const q = new THREE.Quaternion().setFromUnitVectors(up, rayDir);
 
-      const total = this.godRayOrigins.length;
-      for (let i = 0; i < total; i++) {
-        const g = this.godRayOrigins[i];
-        if (!g.active) continue;
-        dummy.position.set(g.x, g.y, g.z);
-        dummy.quaternion.copy(q);
-        dummy.scale.set(g.scale, 1.0, g.scale);
-        dummy.updateMatrix();
-        this.pools.godRay.setMatrixAt(i, dummy.matrix);
+      if (this._raysDirty || rayDir.distanceToSquared(this._lastRayDir) > 1.5e-5) {
+        this._lastRayDir.copy(rayDir);
+        this._raysDirty = false;
+        const dummy = this._rayDummy;
+        const q = this._rayQuat.setFromUnitVectors(this._rayUp, rayDir);
+
+        const total = this.godRayOrigins.length;
+        for (let i = 0; i < total; i++) {
+          const g = this.godRayOrigins[i];
+          if (!g.active) continue;
+          dummy.position.set(g.x, g.y, g.z);
+          dummy.quaternion.copy(q);
+          dummy.scale.set(g.scale, 1.0, g.scale);
+          dummy.updateMatrix();
+          this.pools.godRay.setMatrixAt(i, dummy.matrix);
+        }
+        this.pools.godRay.instanceMatrix.needsUpdate = true;
       }
-      this.pools.godRay.instanceMatrix.needsUpdate = true;
+    }
+  }
+
+  resetObstructionFlags() {
+    for (const list of this.chunkObstacles.values()) {
+      for (let i = 0; i < list.length; i++) {
+        if (list[i]._leapRewarded !== undefined) {
+          list[i]._leapRewarded = undefined;
+        }
+      }
     }
   }
 
@@ -897,9 +1060,14 @@ export class WorldManager {
     for (let c = curChunk - 1; c <= curChunk + 1; c++) {
       const list = this.chunkWaters.get(c);
       if (!list) continue;
-      for (const w of list) {
-        const nx = (x - w.x) / w.rx;
-        const nz = (z - w.z) / w.rz;
+      for (let i = 0; i < list.length; i++) {
+        const w = list[i];
+        const dx = x - w.x;
+        const dz = z - w.z;
+        const lx = dx * w.cosY - dz * w.sinY;
+        const lz = dx * w.sinY + dz * w.cosY;
+        const nx = lx / w.rx;
+        const nz = lz / w.rz;
         if (nx * nx + nz * nz <= 1.0) return w.kind;
       }
     }
@@ -908,20 +1076,26 @@ export class WorldManager {
 
   getNearbyObstacles(z) {
     const curChunk = Math.floor(Math.max(0, -z) / this.chunkLen);
-    const out = [];
+    const out = this._nearbyObsScratch;
+    out.length = 0;
     for (let c = curChunk - 1; c <= curChunk + 1; c++) {
       const list = this.chunkObstacles.get(c);
-      if (list) out.push(...list);
+      if (list) {
+        for (let i = 0; i < list.length; i++) out.push(list[i]);
+      }
     }
     return out;
   }
 
   getNearbyForkZones(z) {
     const curChunk = Math.floor(Math.max(0, -z) / this.chunkLen);
-    const out = [];
+    const out = this._nearbyForkScratch;
+    out.length = 0;
     for (let c = curChunk - 1; c <= curChunk + 1; c++) {
       const list = this.chunkForkZones.get(c);
-      if (list) out.push(...list);
+      if (list) {
+        for (let i = 0; i < list.length; i++) out.push(list[i]);
+      }
     }
     return out;
   }

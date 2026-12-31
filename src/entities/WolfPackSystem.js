@@ -38,8 +38,31 @@ export class WolfPackSystem {
     this.chasesOutrun = 0;
     this.statusNotice = '';
     this.statusNoticeTimer = 0;
+    this._snortTimer = null;
 
     this._pawPosTmp = new THREE.Vector3();
+  }
+
+  reset() {
+    if (this._snortTimer) {
+      clearTimeout(this._snortTimer);
+      this._snortTimer = null;
+    }
+    this.phase = 'calm';
+    this.phaseTimer = 0;
+    this.cooldownTimer = 6.0;
+    this.firstChaseTriggered = false;
+    this.packGap = 20.0;
+    this.escapeProgress = 0.0;
+    this.dangerLevel = 0.0;
+    this.heelNipTimer = 0.0;
+    this.snarlCooldown = 1.8;
+    this.chasesOutrun = 0;
+    this.statusNotice = '';
+    this.statusNoticeTimer = 0;
+    for (const w of this.wolves) {
+      w.root.visible = false;
+    }
   }
 
   _createMaterials(textures) {
@@ -284,7 +307,9 @@ export class WolfPackSystem {
     }
 
     this.audio.playOneShot('wolf_howl', 0.88, isNight ? 0.96 : 1.02);
-    setTimeout(() => {
+    if (this._snortTimer) clearTimeout(this._snortTimer);
+    this._snortTimer = setTimeout(() => {
+      this._snortTimer = null;
       if (this.phase === 'warning' || this.phase === 'pursuit') {
         this.audio.playOneShot('horse_snort', 0.72, 1.08);
       }
@@ -302,22 +327,23 @@ export class WolfPackSystem {
     this.onEvent({ type: 'chase_escaped', count: this.chasesOutrun });
   }
 
-  update(dt, elapsed, player, nightFactor, biomeWeights, activeBranch = 'main') {
+  update(dt, elapsed, player, nightFactor, biomeWeights, activeBranch = 'main', wildernessTier = 1) {
     if (this.statusNoticeTimer > 0) {
       this.statusNoticeTimer = Math.max(0, this.statusNoticeTimer - dt);
       if (this.statusNoticeTimer === 0) this.statusNotice = '';
     }
 
     const isNight = nightFactor > 0.35;
+    const tierLevel = Math.max(0, wildernessTier - 1);
 
     // 1. State Machine Transitions
-    if (!player.started) {
+    if (!player.started || player.gameOver) {
       return this._getHudSnapshot(isNight);
     }
 
     if (this.phase === 'calm') {
       this.dangerLevel = lerp(this.dangerLevel, 0, Math.min(1, dt * 3));
-      this.cooldownTimer -= dt * (isNight ? 1.45 : 1.0);
+      this.cooldownTimer -= dt * (isNight ? 1.45 : 1.0) * (1.0 + Math.min(tierLevel, 5) * 0.1);
 
       const readyFirst = !this.firstChaseTriggered && (player.distanceTraveled >= 210 || (isNight && player.distanceTraveled >= 90));
       const readyNext = this.firstChaseTriggered && this.cooldownTimer <= 0 && player.speed > 5.0;
@@ -339,8 +365,13 @@ export class WolfPackSystem {
         this.onEvent({ type: 'chase_started', isNight });
       }
     } else if (this.phase === 'pursuit') {
-      // Wolf pack pursuit speed: fierce at night ("Outrun the Night"!) and in deep woods/moors
-      const packBaseSpeed = (isNight ? 18.6 : 17.6) + biomeWeights.w0 * 0.4 + Math.sin(elapsed * 0.9) * 0.55;
+      // Wolf pack pursuit speed scales up with Nightfall AND Wilderness Tier!
+      const tierSpeedBonus = Math.min(tierLevel, 5) * 0.45;
+      const packBaseSpeed =
+        (isNight ? 18.6 : 17.6) +
+        tierSpeedBonus +
+        biomeWeights.w0 * 0.4 +
+        Math.sin(elapsed * 0.9) * 0.55;
       const relDelta = player.speed - packBaseSpeed; // + = pulling away, - = wolves closing in!
 
       this.packGap = clamp(this.packGap + relDelta * dt * 0.88, 1.55, 26.5);
@@ -392,7 +423,7 @@ export class WolfPackSystem {
       this.dangerLevel = lerp(this.dangerLevel, 0, Math.min(1, dt * 4));
       if (this.phaseTimer <= 0) {
         this.phase = 'calm';
-        this.cooldownTimer = 28.0 + Math.random() * 10.0;
+        this.cooldownTimer = Math.max(13.0, 28.0 - tierLevel * 3.5) + Math.random() * 8.0;
         for (const w of this.wolves) w.root.visible = false;
       }
     }

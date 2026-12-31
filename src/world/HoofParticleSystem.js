@@ -68,7 +68,11 @@ export class HoofParticleSystem {
       p.rx = (Math.random() - 0.5) * 10;
       p.ry = (Math.random() - 0.5) * 10;
 
-      if (surfaceType === 'water') {
+      if (surfaceType === 'ice') {
+        p.gravity = 13.0;
+        p.scale = (0.5 + Math.random() * 0.65) * energyScale;
+        this._col.setRGB(0.82 + Math.random() * 0.16, 0.94 + Math.random() * 0.06, 1.0);
+      } else if (surfaceType === 'water') {
         p.gravity = 14.5;
         p.scale = (0.55 + Math.random() * 0.75) * energyScale;
         this._col.setRGB(0.76 + Math.random() * 0.2, 0.89 + Math.random() * 0.1, 0.98);
@@ -125,5 +129,15 @@ export class HoofParticleSystem {
       this.mesh.setMatrixAt(i, zero.matrix);
     }
     if (dirty) this.mesh.instanceMatrix.needsUpdate = true;
+  }
+
+  reset() {
+    this.cursor = 0;
+    const zeroM = new THREE.Matrix4().makeScale(0, 0, 0);
+    for (let i = 0; i < this.maxParticles; i++) {
+      this.particles[i].active = false;
+      this.mesh.setMatrixAt(i, zeroM);
+    }
+    this.mesh.instanceMatrix.needsUpdate = true;
   }
 }

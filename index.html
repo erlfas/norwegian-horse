@@ -58,13 +58,37 @@
 
   <div id="hud">
     <div class="hud-row top">
-      <div class="hud-pill telemetry-block">
-        <div>
-          <span class="dist-value" id="hud-distance">0</span>
-          <span class="dist-unit">m</span>
+      <div class="top-left-stack">
+        <div class="hud-pill telemetry-block">
+          <div>
+            <span class="dist-value" id="hud-distance">0</span>
+            <span class="dist-unit">m</span>
+          </div>
+          <div class="elev-readout" id="hud-elevation">42 m ASL</div>
+          <div class="flow-score-readout" id="hud-flow-score" hidden>0 Flow</div>
+          <div class="outrun-badge" id="hud-outrun-badge" hidden>0 Outrun</div>
         </div>
-        <div class="elev-readout" id="hud-elevation">42 m ASL</div>
-        <div class="outrun-badge" id="hud-outrun-badge" hidden>0 Outrun</div>
+
+        <!-- Fjellstue Checkpoint Race, Wilderness Tier & Saddle Stability Bar -->
+        <div class="hud-pill courier-pill" id="courier-hud">
+          <span class="courier-clock" id="courier-clock" title="Time remaining to reach next Fjellstue mountain lodge">1:12</span>
+          <span class="courier-sep">·</span>
+          <span class="courier-next" id="courier-next">Fjellstue 1,080m</span>
+          <span class="courier-sep">·</span>
+          <span class="courier-tier" id="courier-tier">Tier 1</span>
+          <span class="courier-sep">·</span>
+          <span class="stability-pips" id="courier-stability" title="Saddle Stability">
+            <span class="stab-pip active" id="stab-1">◆</span>
+            <span class="stab-pip active" id="stab-2">◆</span>
+            <span class="stab-pip active" id="stab-3">◆</span>
+          </span>
+        </div>
+
+        <!-- Dynamic Highland Blizzard Crosswind & Tactical Surface Hazard Pill -->
+        <div class="hud-pill weather-pill" id="weather-hud" aria-live="polite">
+          <span class="weather-dot" id="weather-dot"></span>
+          <span class="weather-label" id="weather-label">Blizzard · Crosswind ▶</span>
+        </div>
       </div>
 
       <div class="top-right-controls">
@@ -92,7 +116,19 @@
     </div>
 
     <div class="hud-row bottom">
-      <div class="hud-pill pace-panel" id="hud-pace-panel">
+      <div class="pace-flow-stack">
+        <!-- Skill Flow Multiplier & Stunt Callout Pill -->
+        <div class="hud-pill flow-pill" id="flow-hud" aria-live="polite">
+          <div class="flow-top">
+            <span class="flow-mult" id="flow-mult">×2 Flow</span>
+            <span class="flow-callout" id="flow-callout">Perfect Leap!</span>
+          </div>
+          <div class="flow-timer-track">
+            <div class="flow-timer-fill" id="flow-timer-fill"></div>
+          </div>
+        </div>
+
+        <div class="hud-pill pace-panel" id="hud-pace-panel">
         <div class="pace-header">
           <span class="pace-label" id="hud-pace">Canter</span>
           <span class="speed-readout" id="hud-speed">0 km/h</span>
@@ -121,6 +157,7 @@
           <div class="stamina-track">
             <div class="stamina-fill" id="hud-stamina-bar"></div>
           </div>
+        </div>
         </div>
       </div>
 
@@ -169,6 +206,38 @@
       <div class="title-keys" id="start-keys-text">
         WASD / Arrows to Steer &amp; Control Pace &nbsp;·&nbsp; Shift Sprint &nbsp;·&nbsp; Space Jump &nbsp;·&nbsp; T Time &nbsp;·&nbsp; M Mute
       </div>
+    </div>
+  </div>
+
+  <div id="gameover-overlay" class="hidden" role="dialog" aria-modal="true" aria-labelledby="go-title">
+    <div class="title-card gameover-card">
+      <div class="title-sub gameover-kicker" id="go-kicker">Nightfall Claimed the Dispatch</div>
+      <div class="best-record-badge" id="go-best-badge" hidden>★ New Personal Best!</div>
+      <h2 class="title-main gameover-title" id="go-title">Journey’s End</h2>
+      <div class="summary-grid">
+        <div class="summary-cell">
+          <span class="summary-label">Distance</span>
+          <span class="summary-val" id="go-dist">0 m</span>
+          <span class="summary-sub" id="go-dist-best">Best: 0 m</span>
+        </div>
+        <div class="summary-cell">
+          <span class="summary-label">Fjellstuer</span>
+          <span class="summary-val" id="go-gates">0</span>
+          <span class="summary-sub" id="go-tier">Wilderness Tier 1</span>
+        </div>
+        <div class="summary-cell">
+          <span class="summary-label">Flow Score</span>
+          <span class="summary-val" id="go-flow">0</span>
+          <span class="summary-sub" id="go-flow-peak">Peak ×1 Flow</span>
+        </div>
+        <div class="summary-cell">
+          <span class="summary-label">Packs Outrun</span>
+          <span class="summary-val" id="go-wolves">0</span>
+          <span class="summary-sub" id="go-gates-best">Best Lodges: 0</span>
+        </div>
+      </div>
+      <button type="button" class="start-cta restart-btn" id="btn-restart-ride">Ride Again</button>
+      <div class="title-keys" id="go-restart-hint">Press Space or Click to Ride Again</div>
     </div>
   </div>
 
